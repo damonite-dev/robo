@@ -278,6 +278,37 @@ async function play(request) {
   return reply({}, 404);
 }
 
+// ---------- spam guard: nobody (or no bot) can burn the whole day's free ai ----------
+// every request costs points. LIMITER (wrangler.jsonc) = points per person per minute, DAILY = per person per day.
+// you skip all of it: set the OWNER_KEY secret in cloudflare, then open robo once as /?key=yourkey
+const COST = { '/api/chat': 6, '/speak': 3, '/transcribe': 2, '/play': 2 };
+const DAILY = 200;   // about 20 voiced chats per person per day (the whole free day is ~10,000 neurons)
+const BREAK = "I need a little break. Try again in a minute.";
+const TIRED = "I've talked a lot today. Let's chat again tomorrow!";
+async function tooMuch(request, env, path, url) {
+  if (env.OWNER_KEY && sameKey(request.headers.get('X-Robo-Key') || '', env.OWNER_KEY)) return null;   // the boss
+  let cost = COST[path] || 1;
+  if (path === '/transcribe' && url.searchParams.get('wake') === '1') cost = 1;   // hey robo checks are cheap
+  const who = request.headers.get('CF-Connecting-IP') || 'someone';
+  let why = '';
+  if (env.LIMITER) {
+    try { const { success } = await env.LIMITER.limit({ key: who, delta: cost }); if (!success) why = BREAK; } catch (e) {}
+  }
+  if (!why) {   // a rough per-day count per person (kept in cloudflare's cache, good enough for a buddy robot)
+    const day = new Date().toISOString().slice(0, 10), key = new Request('https://robo-limit.cache/' + day + '/' + encodeURIComponent(who));
+    try {
+      const old = await caches.default.match(key), used = old ? Number(await old.text()) || 0 : 0;
+      if (used + cost > DAILY) why = TIRED;
+      else await caches.default.put(key, new Response(String(used + cost), { headers: { 'Cache-Control': 'max-age=90000' } }));
+    } catch (e) {}
+  }
+  if (!why) return null;
+  console.log('slowing down', who, path, why === TIRED ? 'daily' : 'minute');
+  // chat answers come back as robo talking, so he says it nicely instead of breaking
+  if (path === '/api/chat') return reply(JSON.stringify({ t: why }) + '\n' + JSON.stringify({ done: true }) + '\n', 200, 'application/x-ndjson');
+  return reply({ error: why, text: '' }, 429);
+}
+
 // ---------- the door ----------
 export default {
   async fetch(request, env, ctx) {
@@ -300,7 +331,13 @@ export default {
         return new Response(bytes, { headers: { 'Content-Type': 'audio/mpeg' } });
       }
       if (path === '/voicetest') {
-        try { return await voice(env, "Hey, it's Robo. If you can hear me, my voice works."); }
+        try {   // saved after the first time, so refreshing this page can't burn credits
+          const key = new Request('https://robo-voice.cache/sample/plain/' + speakerOf(env) + voiceModel(env).length), hit = await caches.default.match(key);
+          if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'audio/mpeg' } });
+          const bytes = await (await voice(env, "Hey, it's Robo. If you can hear me, my voice works.")).arrayBuffer();
+          ctx.waitUntil(caches.default.put(key, new Response(bytes, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=2592000' } })));
+          return new Response(bytes, { headers: { 'Content-Type': 'audio/mpeg' } });
+        }
         catch (e) { return reply({ voice_problem: e.message }, 500); }
       }
       if (path === '/privacy') return new Response(PRIVACY, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
@@ -314,6 +351,8 @@ export default {
     if (request.method === 'GET' && path === '/api/tags') return reply({ models: [{ name: 'llama-cloud' }] });
     if (request.method !== 'POST') return reply({}, 404);
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BYTES) return reply({}, 413);
+    const slow = await tooMuch(request, env, path, url);
+    if (slow) return slow;
     try {
       if (path === '/api/chat') return await chat(request, env, ctx);
       if (path === '/transcribe') return await transcribe(request, env, url.searchParams.get('wake') === '1');
