@@ -1461,7 +1461,10 @@ function command(said) {
   const heardMe = /\b(can you )?(hear me|are you listening)\b/.test(s) && s.length < 20 ? 'hear me' : s;
   if (/^(?:do you have (?:access to )?(?:the )?(?:internet|web)(?: access)?|(?:access|use|search|browse|get on) (?:the )?(?:internet|web)|are you (?:online|(?:connected to|on) the (?:internet|web))|(?:google|search)(?: things| stuff| online)?)(?: or not)?$/.test(s.replace(/[?!.]+$/, '')))
     return served ? reply('Yes! I can search the web. Just say: search for, and then what you want.', 'excited') : reply('Not from this page. Open me from the robo server and I can search.', 'curious');
-  // disco mode: he goes rainbow and bops
+  // disco mode: he goes rainbow and bops. turning it off is checked first and understands lots of ways to say it
+  const STOPPY = /\b(stop|off|end|exit|quit|leave|enough|cancel|disable|deactivate|no more|turn it off|make it stop|normal|calm down|chill)\b/;
+  if (disco && (/\b(disco|party|rave|rainbow|dancing|dance|colou?rs?)\b/.test(s) && STOPPY.test(s) || /^(stop( it)?|turn it off|make it stop|(go )?back to normal|normal( mode)?|enough|stop dancing)$/.test(s)))
+    return setDisco(false), reply(freshOne(['Okay, back to normal. That was fun.', 'Party\'s over. I had a blast.']), 'happy');
   if (/^((turn on |start |go |let's )?(disco|party|rave)( mode| time)?( on)?|go rainbow|rainbow( mode)?|turn rainbow|(let's |can you )?dance( party)?|dance for me|party time)$/.test(s))
     return setDisco(true), reply(freshOne(['Disco mode! Let\'s gooo.', 'Party time. Look at me go!', 'Rainbow robo, activated.', 'Oh yeah, I\'ve got moves.']), 'excited');
   if (/^((turn |switch )?(off|stop|end) (the )?(disco|party|rave|rainbow)( mode)?|(disco|party|rainbow)( mode)? off|stop dancing|no more disco)$/.test(s))
@@ -2081,7 +2084,9 @@ $('clean').addEventListener('click', () => setClean(!clean));
 // his ai brain sometimes says he's doing stuff he isn't ("i'm flashing colors now!"). so: if he says it, he does it
 function followThrough(text) {
   const t = String(text).toLowerCase();
-  if (!disco && /\b(disco|rainbow|party mode|flashing (bright )?colou?rs|light show|dance party)\b/.test(t) && /\b(i'm|i am|now|let's|here (i|we) go|activat|turn(ing)? on|going)\b/.test(t)) setDisco(true);
+  const stopping = /\b(off|stop|stopp|end|ending|over|exit|quit|deactivat|disabl|no more|back to normal|turning it off)/.test(t);
+  if (disco && stopping && /\b(disco|rainbow|party|colou?rs|dancing)\b/.test(t)) setDisco(false);
+  else if (!disco && !stopping && /\b(disco|rainbow|party mode|flashing (bright )?colou?rs|light show|dance party)\b/.test(t) && /\b(i'm|i am|now|let's|here (i|we) go|activat|turn(ing)? on|going)\b/.test(t)) setDisco(true);
   const m = t.match(/\b(?:i'm|i am|now) (?:turning|changing|going|glowing|switching)(?: to)? ([a-z ]{3,20}?)(?: now)?[.!]/);
   if (m && colorHex(m[1].trim())) { if (disco) setDisco(false); setLook(m[1].trim()); }
 }
