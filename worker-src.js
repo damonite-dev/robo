@@ -4,6 +4,24 @@ const PAGE = __PAGE__;
 const ICONS = __ICONS__;
 const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifest
 const KAIPICS = __KAIPICS__;  // its icons
+const AURA1 = ['orion', 'arcas', 'perseus', 'orpheus', 'helios', 'zeus', 'angus', 'asteria', 'luna', 'stella', 'athena', 'hera'];
+const AURA2 = ['apollo', 'odysseus', 'orion', 'arcas', 'aries', 'hermes', 'atlas', 'mars', 'jupiter', 'orpheus', 'zeus', 'draco', 'hyperion', 'janus', 'neptune', 'pluto', 'saturn',
+  'thalia', 'athena', 'luna', 'cora', 'helena', 'harmonia', 'aurora', 'iris', 'juno', 'phoebe', 'vesta', 'amalthea', 'andromeda', 'asteria', 'callista', 'cordelia', 'delia', 'electra', 'hera', 'minerva', 'ophelia', 'pandora', 'theia'];
+const VOICES_PAGE = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>robo voices</title>
+<style>body{font-family:ui-monospace,monospace;background:#05090b;color:#d9ffec;margin:0;padding:18px;max-width:720px;margin:auto}h2{color:#6dffb0;font-weight:600;margin:6px 0}
+p{opacity:.7;font-size:13px}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:10px 0 22px}
+button{font:inherit;background:#0c1418;color:#d9ffec;border:1px solid #6dffb033;border-radius:6px;padding:12px 8px;cursor:pointer;text-align:left}
+button:hover{border-color:#6dffb0}button.on{background:#6dffb0;color:#05090b}button small{display:block;opacity:.6;font-size:11px}</style>
+<h2>robo voices</h2><p>tap one to hear robo in that voice. each sample is the same line. tell claude which one you like.</p>
+<h2>aura 2 (newer)</h2><div class=g id=a2></div><h2>aura 1 (older)</h2><div class=g id=a1></div>
+<script>
+const NOTE={apollo:'energetic (now)',odysseus:'calm, pro',arcas:'calm',aries:'confident',hermes:'clear',hyperion:'deep, steady',draco:'assertive',athena:'smooth, pro',amalthea:'warm',electra:'energetic',harmonia:'soothing',helios:'energetic',stella:'energetic',zeus:'powerful',asteria:'sassy lol'};
+let now=null;
+function add(id,list,model){for(const v of list){const b=document.createElement('button');b.innerHTML=v+'<small>'+(NOTE[v]||'')+'</small>';
+b.onclick=()=>{if(now){now.pause();document.querySelectorAll('.on').forEach(x=>x.classList.remove('on'))}b.classList.add('on');now=new Audio('/voicetest?speaker='+v+(model==1?'&model=1':''));now.onended=()=>b.classList.remove('on');now.play()};
+document.getElementById(id).appendChild(b)}}
+add('a2',${JSON.stringify(AURA2)},2);add('a1',${JSON.stringify(AURA1)},1);
+</script>`;
 const PRIVACY = `<!doctype html><meta name="viewport" content="width=device-width"><title>Robo privacy</title>
 <body style="font-family:monospace;background:#05090b;color:#d9ffec;padding:16px;max-width:640px;margin:auto;line-height:1.5">
 <h2 style="color:#6dffb0">robo privacy</h2>
@@ -269,6 +287,18 @@ export default {
       if (path === '/' || path === '/robo-dash.html') return new Response(PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/manifest.webmanifest') return new Response(MANIFEST, { headers: { 'Content-Type': 'application/manifest+json' } });
       if (path === '/sw.js') return new Response(SW, { headers: { 'Content-Type': 'text/javascript' } });
+      if (path === '/voices') return new Response(VOICES_PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
+      if (path === '/voicetest' && url.searchParams.get('speaker')) {   // the voice picker: one sample per voice
+        const speaker = url.searchParams.get('speaker'), old = url.searchParams.get('model') === '1';
+        if (!(old ? AURA1 : AURA2).includes(speaker)) return reply({ error: 'no voice called ' + speaker }, 400);
+        const line = "Hey, I'm Robo, your assistant. It's 72 degrees and sunny. Want me to set a timer?";
+        const key = new Request('https://robo-voice.cache/sample/' + (old ? '1/' : '2/') + speaker);
+        const hit = await caches.default.match(key);
+        if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'audio/mpeg' } });
+        const bytes = await (await voice({ ...env, SPEAKER: speaker, VOICE_MODEL: old ? '1' : '2' }, line)).arrayBuffer();
+        ctx.waitUntil(caches.default.put(key, new Response(bytes, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=2592000' } })));
+        return new Response(bytes, { headers: { 'Content-Type': 'audio/mpeg' } });
+      }
       if (path === '/voicetest') {
         try { return await voice(env, "Hey, it's Robo. If you can hear me, my voice works."); }
         catch (e) { return reply({ voice_problem: e.message }, 500); }
