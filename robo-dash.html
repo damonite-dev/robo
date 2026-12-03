@@ -19,6 +19,13 @@
   #face.roll { animation: roll 1.2s ease-in-out; }
   #face.flipped { transform: rotate(180deg); }
   @keyframes roll { to { transform: rotate(360deg); } }
+  /* asleep, recharging: a small card under him */
+  #recharge { position: fixed; z-index: 25; left: 50%; bottom: 7vh; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 1.6vmin;
+              font: clamp(11px, 2.4vmin, 16px) ui-monospace, monospace; color: var(--robo); text-align: center; }
+  #recharge span { opacity: .75; animation: blinky 2.4s ease-in-out infinite; }
+  #notifyBtn { font: inherit; color: var(--robo); background: var(--robo-22); border: 1px solid var(--robo-59); border-radius: 99px; padding: .7em 1.4em; cursor: pointer; }
+  #notifyBtn:focus { outline: 2px solid var(--robo); }
+  body.kai #recharge { bottom: 40px; font-size: 11px; }
   /* startup: a little loading bar before he powers on */
   #bootbar { position: fixed; z-index: 30; left: 50%; top: 46%; transform: translate(-50%, -50%); width: clamp(210px, 46vmin, 440px); display: flex; flex-direction: column; align-items: center; gap: 2.4vmin;
              pointer-events: none; transition: opacity .3s, width .35s ease-in; }
@@ -155,6 +162,7 @@
   <div id="choices" hidden><button type="button">rock</button><button type="button">paper</button><button type="button">scissors</button></div>
   <button id="snooze" type="button" hidden>snooze 9 min</button>
   <div id="dim"></div>
+  <div id="recharge" hidden><span id="rechargeText">recharging</span><button id="notifyBtn" type="button">notify me</button></div>
   <div id="bootbar"><span>robo</span><i><b id="bootfill"></b></i><div id="bootline"><small id="bootmsg">waking up</small><em id="bootpct">0%</em></div></div>
   <div id="coin" hidden><b></b></div>
   <div id="on" title="listening for hey robo" hidden></div>
@@ -259,7 +267,12 @@ const bootLook = b => b < 1450 ? { x: 0, y: -4 } : b < 1750 ? { x: -32, y: 2 } :
 let emotion = null, emotionUntil = 0, glance = { x: 0, y: 0 }, nextGlance = 0, nextBlink = 1500, blinkStart = -1000, nextIdle = 8000;
 let pull = 0, pointer = null, pokes = [], thinkFrom = null;
 let awakeUntil = 0, wokeAt = -9999, listening = false, armedUntil = 0;
-const sleepyTime = () => { const h = new Date().getHours(); return (h >= 22 || h < 7) && performance.now() > awakeUntil; };
+// he only sleeps when the cloud's free ai is used up for the day ("recharging"). no more bedtime naps
+let rechargeUntil = 0;
+try { rechargeUntil = +localStorage.getItem('roboRecharge') || 0; } catch (e) {}
+const recharging = () => Date.now() < rechargeUntil;
+const sleepyTime = () => recharging();
+const nightTime = () => { const h = new Date().getHours(); return h >= 22 || h < 7; };
 function feel(name, ms) { emotion = name; emotionUntil = performance.now() + ms; }
 function restingLook() {
   if (sleepyTime()) return 'asleep';
@@ -425,6 +438,7 @@ function slide(to) {
   })(start);
 }
 function wake() {
+  if (recharging()) { feel('sleepy', 1500); hint('shh, recharging until ' + backAt() + ' 😴'); return true; }   // a tap just makes him stir
   if (!sleepyTime()) { if (performance.now() < awakeUntil) awakeUntil = performance.now() + 60000; return false; }
   wokeAt = performance.now(); awakeUntil = wokeAt + 60000; emotion = null; blinkStart = -1000; nextBlink = wokeAt + 1800;
   return true;
@@ -475,7 +489,11 @@ async function record(tap) {
       if (!size) { thinking = false; return quit("the mic didn't record anything. try again?"); }
       try {
         const r = await limit(fetch(api('/transcribe'), { method: 'POST', body: new Blob(parts, { type: parts[0].type || 'audio/ogg' }) }), 20000);
-        if (r.status === 429) { thinking = false; return quit(((await r.json().catch(() => ({}))).error || 'slow down a sec.').toLowerCase()); }   // spam guard said slow down
+        if (r.status === 429) {   // out of credits (sleepy) or the spam guard (slow down)
+          thinking = false; const got = await r.json().catch(() => ({}));
+          if (got.tired) { quit(''); $('hint').hidden = true; return tiredOut(); }
+          return quit((got.error || 'slow down a sec.').toLowerCase());
+        }
         if (!r.ok) throw new Error('error ' + r.status);
         heard = (await r.json()).text;
       } catch (e) {
@@ -528,6 +546,7 @@ function busy() {
   return thinking ? 'still thinking...' : recognizer ? 'still listening...' : '';
 }
 function startListening(tap) {
+  if (onCloud() && recharging()) return KAI ? askToNotify() : hint('recharging until ' + backAt() + ' 😴');   // no mic while he naps (kaios: ok key = notify me)
   if (served && (!googleOk || (PHONE && ears))) {
     { const why = busy(); if (why) return hint(why); }
     if (!navigator.mediaDevices || !window.MediaRecorder) return hint("this browser can't record.");
@@ -744,12 +763,68 @@ function voiceQueue() {
   return { add(text) { queue.push({ text, clip: clipFor(text).catch(() => null) }); pump(); }, end() { ended = true; pump(); } };
 }
 // asks the pc and starts talking as soon as the first sentence is ready
+// when the day's free cloud ai is used up: he's just sleepy, not broken. shows when he's back in your own time
+function backAt() {
+  const d = new Date(); d.setUTCHours(24, 0, 0, 0);   // the free ai resets at midnight utc
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(/\s/g, '').toLowerCase();
+}
+const sleepyLine = () => freshOne(["I'm all out of brain power for today. I'll be back around " + backAt() + "!", "My brain needs a recharge. Catch you around " + backAt() + "!", "Yawn... I used up all my thinking for today. Back around " + backAt() + "."]);
+let tiredUntil = 0;
+function tiredOut() {
+  const was = recharging();
+  const back = new Date(); back.setUTCHours(24, 0, 0, 0);
+  rechargeUntil = back.getTime() + 20000;   // a little after midnight utc, when the free ai resets
+  try { localStorage.setItem('roboRecharge', rechargeUntil); } catch (e) {}
+  showRecharge();
+  if (!was) say(sleepyLine(), 'sleepy');   // he says it once, then dozes off
+  else hint('recharging until ' + backAt() + ' 😴');
+}
+// the little card while he sleeps, with a "notify me" button
+let notifyMe = false;
+try { notifyMe = !!localStorage.getItem('roboNotify'); } catch (e) {}
+function showRecharge() {
+  const on = recharging();
+  $('recharge').hidden = !on;
+  if (!on) return;
+  $('rechargeText').textContent = 'recharging · back at ' + backAt();
+  const b = $('notifyBtn');
+  b.hidden = !('Notification' in window);
+  b.textContent = notifyMe ? "i'll ping you ✓" : (KAI ? 'notify me (ok key)' : 'notify me');
+}
+async function askToNotify() {
+  if (!('Notification' in window)) return hint("this device can't do notifications.");
+  if (notifyMe) { notifyMe = false; try { localStorage.removeItem('roboNotify'); } catch (e) {} return showRecharge(); }
+  let ok = Notification.permission === 'granted';
+  if (!ok) try { ok = (await Notification.requestPermission()) === 'granted'; } catch (e) {}
+  if (!ok) return hint('notifications are blocked for robo. allow them in your browser settings.');
+  notifyMe = true; try { localStorage.setItem('roboNotify', '1'); } catch (e) {}
+  showRecharge(); feel('happy', 1200);
+}
+async function backNotice() {
+  if (!notifyMe) return;
+  notifyMe = false; try { localStorage.removeItem('roboNotify'); } catch (e) {}
+  const title = "Robo's back! 🤖", body = 'His brain is recharged. Come say hi!', icon = KAI ? 'icons/robo_112.png' : '/icon-192.png';
+  try {
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg && reg.showNotification) return reg.showNotification(title, { body, icon });
+  } catch (e) {}
+  try { new Notification(title, { body, icon }); } catch (e) {}
+}
+// check every so often: when the free ai is back, he wakes up with the power-on
+setInterval(() => {
+  if (rechargeUntil && !recharging()) {
+    rechargeUntil = 0; try { localStorage.removeItem('roboRecharge'); } catch (e) {}
+    showRecharge(); backNotice();
+    bootAt = performance.now(); booted = false; chimed = false;   // the tv power-on again
+    setTimeout(() => { feel('joy', 2500); note("I'm back! Brain fully recharged."); }, 5800);
+  }
+}, 15000);
 async function streamAnswer(messages, question) {
   const r = await limit(fetch(api('/api/chat'), { method: 'POST', body: JSON.stringify({ model: 'llama3.2', messages, stream: true }) }), 90000);
   if (!r.ok) throw new Error(r.status);
   const reader = r.body.getReader(), decode = new TextDecoder();
   const voice = muted ? null : voiceQueue();
-  let raw = '', text = '', said = 0, started = false;
+  let raw = '', text = '', said = 0, started = false, tired = false;
   const speakReady = final => {
     const rest = text.slice(said);
     const cut = final ? rest.length : (rest.match(/^[\s\S]*[.!?](?=\s)/) || [''])[0].length;
@@ -765,6 +840,7 @@ async function streamAnswer(messages, question) {
     for (const line of lines) {
       if (!line.trim()) continue;
       const msg = JSON.parse(line);
+      if (msg.tired) tired = true;
       if (msg.t) {
         text += msg.t;
         if (!started) { started = true; thinking = false; emotion = null; feel('happy', 2500); asked = question; if (voice) captionBegin(question); }
@@ -775,6 +851,7 @@ async function streamAnswer(messages, question) {
     }
   }
   speakReady(true);
+  if (tired && !text.trim()) { thinking = false; if (voice) voice.end(); asked = ''; tiredOut(); return lastSaid; }   // out of free ai: say so, then nap
   text = text.trim() || "Hmm, I'm not sure.";
   if (cap) cap.full = text;
   if (voice) voice.end();
@@ -936,6 +1013,7 @@ async function askAI(question) {
     return;
   }
   if (thinking) return say('Hold on, still thinking.', 'curious');
+  if (onCloud() && recharging()) { asked = ''; return hint('recharging until ' + backAt() + ' 😴'); }
   thinking = true;
   talking = false; hush();
   note('', question); answerUntil = Infinity;   // show it while he thinks
@@ -951,7 +1029,9 @@ async function askAI(question) {
     }
     const r = await limit(fetch(ollama('/api/chat'), { method: 'POST', body: JSON.stringify({ model: 'llama3.2', messages, stream: false }) }), 90000);
     if (!r.ok) throw new Error(r.status);
-    const reply = (await r.json()).message.content.trim();
+    const got = await r.json();
+    if (got.tired) { thinking = false; tiredOut(); return; }
+    const reply = got.message.content.trim();
     followThrough(reply);
     chat.push({ role: 'user', content: question }, { role: 'assistant', content: reply });
     chat.splice(0, chat.length - 8);
@@ -1080,7 +1160,7 @@ async function startEars() {
   const timer = setInterval(() => {
     const now = performance.now();
     if (ac.state !== 'running') return hint('tap once so i can listen.');
-    if (thinking || listening || recognizer || document.hidden) { cutFrom = now; return drop(); }
+    if (thinking || listening || recognizer || document.hidden || (onCloud() && recharging())) { cutFrom = now; return drop(); }   // asleep: no hey robo checks either
     if (talking) { drop(); return listenOver(now); }   // only waiting to be interrupted
     if (inFlight > 1) return drop();   // two checks already going: wait (used to throw away everything while even one was going)
     meter.getFloatTimeDomainData(samples);
@@ -1111,6 +1191,7 @@ async function startEars() {
         inFlight++;
         try {
           const r = await limit(fetch(api(performance.now() < armedUntil ? '/transcribe' : '/transcribe?wake=1'), { method: 'POST', body: new Blob(done.parts, { type: done.parts[0] && done.parts[0].type || '' }) }), 15000);
+          if (r.status === 429 && ears === me) { const got = await r.json().catch(() => ({})); if (got.tired) { restUntil = performance.now() + 10 * 60000; hint('recharging until ' + backAt() + ' 😴'); } }
           if (r.ok && ears === me) { const { text } = await r.json(); if (new RegExp('\\b' + NAME + '\\b', 'i').test(text || '')) sent = []; heard(text || ''); }
         } catch (e) {}
         inFlight--;
@@ -1724,7 +1805,7 @@ function setRain(on, minutes = 60) {
 let nightDim = true, dimmed = false;
 try { nightDim = localStorage.getItem('roboDim') !== 'off'; } catch (e) {}
 function drawDim() {
-  const dark = (dimmed || (nightDim && sleepyTime())) && !talking && !listening && !thinking && !ringing && !pull;
+  const dark = (dimmed || (nightDim && nightTime() && performance.now() - lastActive > 60000)) && !talking && !listening && !thinking && !ringing && !pull;
   $('dim').style.opacity = dark ? .7 : 0;
   tile($('nightdim'), 'night dim', nightDim);
 }
@@ -2090,6 +2171,8 @@ function setClean(on) {
   try { localStorage.setItem('roboClean', on ? '1' : ''); } catch (e) {}
 }
 $('clean').addEventListener('click', () => setClean(!clean));
+$('notifyBtn').addEventListener('click', e => { e.stopPropagation(); askToNotify(); });
+setTimeout(showRecharge, 0);
 
 // ---- his voice on cloud robo: "free" = the device's own good voice (costs nothing), "cloud" = odysseus (uses credits) ----
 let voicePick = '';
