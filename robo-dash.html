@@ -20,15 +20,18 @@
   #face.flipped { transform: rotate(180deg); }
   @keyframes roll { to { transform: rotate(360deg); } }
   /* startup: a little loading bar before he powers on */
-  #bootbar { position: fixed; z-index: 30; left: 50%; top: 46%; transform: translate(-50%, -50%); width: 36vmin; display: flex; flex-direction: column; align-items: center; gap: 2.4vmin;
+  #bootbar { position: fixed; z-index: 30; left: 50%; top: 46%; transform: translate(-50%, -50%); width: clamp(210px, 46vmin, 440px); display: flex; flex-direction: column; align-items: center; gap: 2.4vmin;
              pointer-events: none; transition: opacity .3s, width .35s ease-in; }
   #bootbar span { font: 600 3vmin ui-monospace, monospace; letter-spacing: .6em; padding-left: .6em; color: var(--robo); opacity: .75; animation: blinky .5s steps(2) infinite; }
   #bootbar i { display: block; width: 100%; height: 1vmin; border-radius: 1vmin; background: var(--robo-22); overflow: hidden; position: relative; }
-  #bootbar i::after { content: ''; position: absolute; inset: 0; background: var(--robo); transform-origin: left; transform: scaleX(0); animation: loading 1.5s cubic-bezier(.5, .1, .6, 1) .15s forwards; }
-  #bootbar.squash { width: 52vmin; }
+  #bootbar b { position: absolute; inset: 0; background: var(--robo); transform-origin: left; transform: scaleX(0); transition: transform .35s cubic-bezier(.3, .7, .4, 1); }
+  #bootline { width: 100%; display: flex; justify-content: space-between; gap: 2vmin; font: clamp(10px, 2.3vmin, 15px) ui-monospace, monospace; color: var(--robo); opacity: .7; white-space: nowrap; }
+  #bootline small { font: inherit; overflow: hidden; text-overflow: ellipsis; }
+  #bootline em { font-style: normal; font-variant-numeric: tabular-nums; }
+  #bootbar.squash #bootline { opacity: 0; }
+  #bootbar.squash { width: clamp(240px, 56vmin, 520px); }
   #bootbar.squash span { opacity: 0; }
   #bootbar.gone { opacity: 0; }
-  @keyframes loading { 30% { transform: scaleX(.22); } 55% { transform: scaleX(.3); } 80% { transform: scaleX(.85); } to { transform: scaleX(1); } }
   @keyframes blinky { 50% { opacity: .25; } }
   #coin { position: fixed; z-index: 15; left: 50%; top: 10%; width: 20vmin; height: 20vmin; margin-left: -10vmin; border-radius: 50%; background: var(--robo); box-shadow: inset 0 0 0 1.2vmin #05090b55, 0 0 4vmin var(--robo-40);
           display: flex; align-items: center; justify-content: center; color: #05090b; font: 700 9vmin ui-monospace, monospace; }
@@ -114,6 +117,7 @@
   body.kai #curtain { padding: 10px 6px 28px; gap: 6px; }
   body.kai #mute, body.kai #change, body.kai #ask { display: none !important; }
   body.kai #tapmode, body.kai #full { display: none !important; }
+  body.kai #bootbar { width: 70vmin; } body.kai #bootbar.squash { width: 82vmin; } body.kai #bootline { font-size: 11px; } body.kai #bootbar span { font-size: 13px; }
   body.kai #on { bottom: 34px; left: 8px; width: 8px; height: 8px; }   /* hey robo dot: above the softkey bar */
   body.kai #hint { top: 4px; bottom: auto; left: 4px; width: auto; right: 4px; z-index: 45; font-size: 12px; line-height: 1.3; opacity: 1;
                    background: #05090bf2; border: 1px solid var(--robo-59); border-radius: 3px; padding: 5px 7px; }   /* up top, so the softkey bar can't hide it */   /* the middle key always talks, and kaios apps are already full screen */   /* softkeys do these, and typing on t9 is pain. # mutes */
@@ -151,7 +155,7 @@
   <div id="choices" hidden><button type="button">rock</button><button type="button">paper</button><button type="button">scissors</button></div>
   <button id="snooze" type="button" hidden>snooze 9 min</button>
   <div id="dim"></div>
-  <div id="bootbar"><span>robo</span><i></i></div>
+  <div id="bootbar"><span>robo</span><i><b id="bootfill"></b></i><div id="bootline"><small id="bootmsg">waking up</small><em id="bootpct">0%</em></div></div>
   <div id="coin" hidden><b></b></div>
   <div id="on" title="listening for hey robo" hidden></div>
   <div id="hint" hidden></div>
@@ -224,11 +228,8 @@ const looks = {
   dizzy: { h: 66, w: 66, hr: 30, mw: 40, mc: -6, mo: 10 }
 };
 const cur = { ...base, x: 0, y: 0, ...bootShape(0) };   // start as the thin line
-const BOOT = 3300, LOADING = 1900;   // loading bar time (ms), then the power-on
-let bootAt = performance.now() + LOADING, booted = false, chimed = false;
-setTimeout(() => $('bootbar').classList.add('squash'), LOADING - 300);   // the bar stretches into his line of light...
-setTimeout(() => $('bootbar').classList.add('gone'), LOADING - 120);
-setTimeout(() => $('bootbar').remove(), LOADING + 400);
+const BOOT = 3300;
+let bootAt = performance.now() + 1e9, booted = false, chimed = false;   // the power-on starts when the loading screen finishes
 // startup beep-boop when his eyes pop open (only if sound is allowed already, so it never plays late)
 function bootChime() {
   try {
@@ -2220,7 +2221,40 @@ $('full').onclick = () => {
 };
 addEventListener('online', updateWeather);
 setInterval(updateWeather, 10 * 60 * 1000);
-stayAwake(); updateWeather();
+stayAwake(); startUp();
+
+// ---- the loading screen: the bar only moves when he actually gets each thing done ----
+async function startUp() {
+  const fill = $('bootfill'), msg = $('bootmsg'), pct = $('bootpct');
+  let shown = 0, target = 0;
+  const counter = setInterval(() => { shown += Math.max(1, Math.ceil((target - shown) / 4)); if (shown > target) shown = target; pct.textContent = shown + '%'; }, 40);
+  const wait = ms => new Promise(r => setTimeout(r, Math.max(0, ms)));
+  async function step(to, text, job, least = 320) {
+    msg.textContent = text + '...';
+    const t0 = performance.now();
+    let note = '';
+    try { note = (await limit(Promise.resolve().then(job), 5000)) || ''; } catch (e) { note = /timed out/.test(e.message) ? 'slow, skipping' : 'skipped'; }
+    await wait(least - (performance.now() - t0));
+    target = to; fill.style.transform = 'scaleX(' + to / 100 + ')';
+    if (note) { msg.textContent = text + ' · ' + note; await wait(260); }
+  }
+  await step(9, 'waking up', null, 380);
+  await step(24, 'loading face', () => document.fonts && document.fonts.ready.then(() => ''));
+  await step(52, 'connecting to brain', async () => {
+    if (!served) return 'offline mode';
+    const r = await fetch(ollama('/api/tags'));
+    return r.ok ? 'ok' : 'brain offline';
+  });
+  await step(74, 'warming up voice', async () => { if (!served) return ''; await clipFor('Yeah?'); return 'ok'; });
+  await step(91, place ? 'checking weather' : 'no city, skipping weather', async () => { if (place) await updateWeather(); return ''; });
+  await step(100, 'calibrating eyes', null, 480);
+  await wait(250); clearInterval(counter); pct.textContent = '100%';
+  // ...and the bar stretches into his line of light, then the tv power-on
+  $('bootbar').classList.add('squash');
+  await wait(260); $('bootbar').classList.add('gone');
+  bootAt = performance.now();
+  setTimeout(() => $('bootbar').remove(), 600);
+}
 </script>
 </body>
 </html>
