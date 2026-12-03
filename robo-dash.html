@@ -639,7 +639,7 @@ function hush() { spoken++; cap = null; if (voiceOut) { voiceOut.disconnect(); v
 const PITCH = 1.0;         // higher = faster and squeakier. 1 = the voice exactly as it comes
 // cloud robo: the cloud voices come out quiet and kinda sleepy, so: louder (with a limiter so it doesn't crackle) and a tiny bit perkier
 const onCloud = () => location.hostname.endsWith('.workers.dev') || (KAI && /\.workers\.dev/.test(aiHost));
-const rate = () => onCloud() ? 1.07 : PITCH;
+const rate = () => KAI ? 1 : onCloud() ? 1.07 : PITCH;
 let bus = null;
 function voiceBus() {
   if (!onCloud()) return master;
@@ -656,7 +656,13 @@ async function clipFor(text) {
   if (clips.has(text)) return clips.get(text);
   const r = await limit(fetch(api('/speak'), { method: 'POST', body: JSON.stringify({ text }) }), 20000);
   if (!r.ok) throw new Error(r.status);
-  const clip = await sound().decodeAudioData(await r.arrayBuffer());
+  let clip;
+  if (KAI) {
+    // kaios: the fancy audio engine stutters on slow phones, so use the phone's own plain audio player
+    const url = URL.createObjectURL(await r.blob());
+    const duration = await new Promise(ok => { const a = new Audio(); a.preload = 'metadata'; a.onloadedmetadata = () => ok(isFinite(a.duration) ? a.duration : 2); a.onerror = () => ok(2); a.src = url; setTimeout(() => ok(2), 3000); });
+    clip = { url, duration };
+  } else clip = await sound().decodeAudioData(await r.arrayBuffer());
   if (text.length < 60) { clips.set(text, clip); if (clips.size > 40) clips.delete(clips.keys().next().value); }
   return clip;
 }
@@ -683,6 +689,21 @@ function drawCaption() {
   if (text !== cap.last) { cap.last = text; note(text, cap.you); }
 }
 // plays sentences one after another as they arrive
+function playClip(clip, done) {
+  if (clip.url) {
+    const a = new Audio(clip.url); a.volume = Math.min(1, volume);
+    let over = false; const end = () => { if (!over) { over = true; done(); } };
+    a.onended = end; a.onerror = end;
+    voiceOut = { disconnect() { over = true; a.pause(); } };
+    a.play().catch(end);
+    return;
+  }
+  const source = sound().createBufferSource();
+  source.buffer = clip; source.playbackRate.value = rate();
+  voiceOut = source; source.connect(voiceBus());
+  source.onended = done;
+  source.start();
+}
 function voiceQueue() {
   hush();
   const mine = spoken, queue = [];
@@ -694,7 +715,7 @@ function voiceQueue() {
     const item = queue.shift(), clip = await item.clip;
     if (mine !== spoken) return;
     const ac = sound();
-    if (!clip || ac.state !== 'running') {
+    if (!clip || (!clip.url && ac.state !== 'running')) {
       // his voice didn't load: say it with the device's own voice, or just show it
       if ('speechSynthesis' in window && !muted) try {
         const u = new SpeechSynthesisUtterance(item.text); u.rate = 1.05; u.pitch = 1.1;
@@ -704,11 +725,8 @@ function voiceQueue() {
       captionLine(item.text, .01); playing = false; return pump();
     }
     captionLine(item.text, clip.duration / rate());
-    const source = ac.createBufferSource();
-    source.buffer = clip; source.playbackRate.value = rate();
-    voiceOut = source; source.connect(voiceBus());
-    source.onended = () => { playing = false; if (mine === spoken) pump(); };
-    talking = true; source.start();
+    talking = true;
+    playClip(clip, () => { playing = false; if (mine === spoken) pump(); });
   };
   return { add(text) { queue.push({ text, clip: clipFor(text).catch(() => null) }); pump(); }, end() { ended = true; pump(); } };
 }
@@ -758,21 +776,17 @@ async function speak(text) {
   let first;
   try { first = await clipFor(parts[0]); } catch (e) { return false; }
   if (mine !== spoken) return true;     // interrupted while loading
-  const ac = sound();
-  if (ac.state !== 'running') return false;
+  if (!first.url && sound().state !== 'running') return false;
   clearTimeout(doneTimer);
   const play = (clip, i) => {
     captionLine(parts[i - 1], clip.duration / rate());
     const next = i < parts.length ? clipFor(parts[i]).catch(() => null) : null;
-    const source = ac.createBufferSource();
-    source.buffer = clip; source.playbackRate.value = rate();
-    voiceOut = source; source.connect(voiceBus());
-    source.onended = async () => {
+    talking = true;
+    playClip(clip, async () => {
       const more = next && await next;
       if (mine !== spoken) return;
       if (more) play(more, i + 1); else { talking = false; captionFinish(); }
-    };
-    talking = true; source.start();
+    });
   };
   play(first, 1);
   return true;
