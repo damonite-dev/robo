@@ -15,7 +15,7 @@ button:hover{border-color:#6dffb0}button.on{background:#6dffb0;color:#05090b}but
 <h2>robo voices</h2><p>tap one to hear robo in that voice. each sample is the same line. tell claude which one you like.</p>
 <h2>aura 2 (newer)</h2><div class=g id=a2></div><h2>aura 1 (older)</h2><div class=g id=a1></div>
 <script>
-const NOTE={apollo:'energetic (now)',odysseus:'calm, pro',arcas:'calm',aries:'confident',hermes:'clear',hyperion:'deep, steady',draco:'assertive',athena:'smooth, pro',amalthea:'warm',electra:'energetic',harmonia:'soothing',helios:'energetic',stella:'energetic',zeus:'powerful',asteria:'sassy lol'};
+const NOTE={apollo:'energetic',odysseus:'calm, pro (now)',arcas:'calm',aries:'confident',hermes:'clear',hyperion:'deep, steady',draco:'assertive',athena:'smooth, pro',amalthea:'warm',electra:'energetic',harmonia:'soothing',helios:'energetic',stella:'energetic',zeus:'powerful',asteria:'sassy lol'};
 let now=null;
 function add(id,list,model){for(const v of list){const b=document.createElement('button');b.innerHTML=v+'<small>'+(NOTE[v]||'')+'</small>';
 b.onclick=()=>{if(now){now.pause();document.querySelectorAll('.on').forEach(x=>x.classList.remove('on'))}b.classList.add('on');now=new Audio('/voicetest?speaker='+v+(model==1?'&model=1':''));now.onended=()=>b.classList.remove('on');now.play()};
@@ -40,9 +40,9 @@ const NAME = /\b(robo|robbo|roboh|robow|robos|rowbo|row bo|rubo|robot|robots|row
 const HEYISH = /\b(hey|hay|hi|ok|okay|yo)\b|\b(rob|row|rub)/i;
 const VOICE = '@cf/deepgram/aura-1';   // melotts got retired nov 2026
 const VOICE2 = '@cf/deepgram/aura-2-en';   // newer, more expressive, costs 2x (but lines he's said before are free)
-// default: aura 2 "apollo", an energetic, youthful guy (the old aura 1 voices sounded sad). VOICE_MODEL = 1 goes back
+// default: aura 2 "odysseus", calm and professional, like a real assistant (picked on /voices). VOICE_MODEL = 1 goes back to aura 1
 const voiceModel = env => String(env.VOICE_MODEL) === '1' ? VOICE : VOICE2;
-const speakerOf = env => env.SPEAKER || (voiceModel(env) === VOICE2 ? 'apollo' : 'orion');
+const speakerOf = env => env.SPEAKER || (voiceModel(env) === VOICE2 ? 'odysseus' : 'orion');
 const HINT = 'Hey Robo. Set a timer, wake me up, add it to my list, search for Minecraft, Adventure Time.';
 const MAX_BYTES = 10_000_000;
 
