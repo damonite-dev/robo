@@ -1,0 +1,42 @@
+{
+  "name": "Robo",
+  "short_name": "Robo",
+  "id": "robo",
+  "lang": "en-US",
+  "description": "Your little robot buddy. Talks, sets timers, plays music, answers questions.",
+  "start_url": "/index.html",
+  "theme_color": "#05090b",
+  "background_color": "#05090b",
+  "orientation": "natural",
+  "categories": [
+    "utilities"
+  ],
+  "icons": [
+    {
+      "src": "/icons/robo_56.png",
+      "type": "image/png",
+      "sizes": "56x56"
+    },
+    {
+      "src": "/icons/robo_112.png",
+      "type": "image/png",
+      "sizes": "112x112"
+    }
+  ],
+  "b2g_features": {
+    "version": "2.0.0",
+    "subtitle": "Your little robot buddy",
+    "developer": {
+      "name": "Robo",
+      "url": "https://robo.damianthegenius.workers.dev"
+    },
+    "permissions": {
+      "audio-capture": {
+        "description": "So you can talk to Robo"
+      },
+      "audio-channel-content": {
+        "description": "So Robo can talk and play sounds"
+      }
+    }
+  }
+}
