@@ -131,7 +131,8 @@ async function chat(request, env, ctx) {
 
   if (!ask.stream) {
     let text;
-    text = said(await think(env, messages, false));
+    try { text = said(await think(env, messages, false)); }
+    catch (e) { if (OUT.test(e.message)) return reply({ message: { role: 'assistant', content: '' }, tired: true }); throw e; }
     if (NO_NET.test(text)) text = await rescue(env, messages, found);
     return reply({ message: { role: 'assistant', content: text } });
   }
@@ -175,7 +176,7 @@ async function chat(request, env, ctx) {
       if (!checked && held) await put({ t: NO_NET.test(held) ? await rescue(env, messages, found) : held });
     } catch (e) {
       console.log('brain problem:', e.message);
-      await put({ t: OUT.test(e.message) ? "I'm out of brain power for today. Try again tomorrow." : "My brain glitched. Try again?" });
+      await put(OUT.test(e.message) ? { tired: true } : { t: "My brain glitched. Try again?" });   // tired = the day's free ai is used up; robo says it his own way
     }
     await put({ done: true });
     await w.close();
@@ -362,7 +363,8 @@ export default {
       if (path === '/media') return reply({ error: "can't press keys from the cloud" }, 501);
     } catch (e) {
       console.log(path, 'problem:', e.message);
-      return reply({ detail: String(e.message).slice(0, 300), error: OUT.test(e.message) ? 'out of free ai for today' : 'robo glitched' }, OUT.test(e.message) ? 429 : 500);
+      const tired = OUT.test(e.message);
+      return reply({ detail: String(e.message).slice(0, 300), error: tired ? 'out of brain power for today' : 'robo glitched', tired, text: '' }, tired ? 429 : 500);
     }
     return reply({}, 404);
   }
