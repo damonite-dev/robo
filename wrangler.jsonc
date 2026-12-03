@@ -5,5 +5,9 @@
   "compatibility_date": "2026-11-01",
   "ai": { "binding": "AI" },            // workers ai: his ears, brain and voice
   "keep_vars": true,                    // don't wipe variables set in the dashboard (SPEAKER, VOICE_MODEL, VOICE...)
-  "observability": { "enabled": true }  // logs in the dashboard if something breaks
+  "observability": { "enabled": true }, // logs in the dashboard if something breaks
+  // spam guard: points per person per minute (chat 6, voice 3, ears 2, hey robo check 1). see tooMuch() in worker-src.js
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "4201", "simple": { "limit": 60, "period": 60 } }
+  ]
 }
