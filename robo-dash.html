@@ -169,7 +169,7 @@
     <div id="settings" hidden>
       <form id="form"><input id="city" placeholder="City or ZIP" aria-label="City or ZIP"><button>save</button></form>
       <form id="brain"><input id="host" placeholder="AI computer IP" aria-label="AI computer IP address"><input id="pass" placeholder="robo key" aria-label="Robo key" hidden><button>save</button></form>
-      <div class="row"><button id="heyrobo" type="button" hidden>hey robo: off</button><button id="tapmode" type="button">tap to talk: off</button><button id="color" type="button"></button><button id="style" type="button"></button><button id="clean" type="button"></button><button id="nightdim" type="button">night dim: on</button><button id="full" type="button"><span>full screen</span><i>go</i></button></div>
+      <div class="row"><button id="heyrobo" type="button" hidden>hey robo: off</button><button id="voicepick" type="button" hidden></button><button id="tapmode" type="button">tap to talk: off</button><button id="color" type="button"></button><button id="style" type="button"></button><button id="clean" type="button"></button><button id="nightdim" type="button">night dim: on</button><button id="full" type="button"><span>full screen</span><i>go</i></button></div>
       <div id="status"></div>
     </div>
     <div id="handle"></div>
@@ -663,6 +663,7 @@ function voiceBus() {
 }
 const clips = new Map();   // short things he already said play instantly
 async function clipFor(text) {
+  if (useFree()) throw new Error('free voice');   // the device says it instead, no credits
   if (clips.has(text)) return clips.get(text);
   const r = await limit(fetch(api('/speak'), { method: 'POST', body: JSON.stringify({ text }) }), 20000);
   if (!r.ok) throw new Error(r.status);
@@ -728,7 +729,8 @@ function voiceQueue() {
     if (!clip || (!clip.url && ac.state !== 'running')) {
       // his voice didn't load: say it with the device's own voice, or just show it
       if ('speechSynthesis' in window && !muted) try {
-        const u = new SpeechSynthesisUtterance(item.text); u.rate = 1.05; u.pitch = 1.1;
+        const u = new SpeechSynthesisUtterance(item.text); const v = freeVoice();
+        if (v) { try { u.voice = v; } catch (e) {} u.rate = 1.04; u.pitch = 1; } else { u.rate = 1.05; u.pitch = 1.1; }
         u.onend = u.onerror = () => { playing = false; if (mine === spoken) pump(); };
         captionLine(item.text, item.text.length / 14); talking = true; speechSynthesis.speak(u); return;
       } catch (e) {}
@@ -847,7 +849,7 @@ function deviceVoice(text) {
     if (!('speechSynthesis' in window)) return false;
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text.slice(0, 300));
-    u.rate = 1.05; u.pitch = 1.1;
+    const v = freeVoice(); if (v) { try { u.voice = v; } catch (e) {} u.rate = 1.04; u.pitch = 1; } else { u.rate = 1.05; u.pitch = 1.1; }
     u.onend = u.onerror = () => { talking = false; };
     speechSynthesis.speak(u);
     return true;
@@ -1095,13 +1097,20 @@ async function startEars() {
     if (!voiced && now - began > 2500) return drop();
     const armed = now < armedUntil;   // after "yeah?": give you time for the whole question
     if (voiced && (now - lastVoice > (armed ? 650 : 350) || now - began > (armed ? 12000 : 2600))) {   // waiting for his name: send it the moment you pause
-      if (voiced < 250) return drop();
+      if (voiced < (onCloud() ? 350 : 250)) return drop();                        // a bump or a clap
+      if (onCloud() && !armed) {
+        if (voiced >= 2500) return drop();                                        // nonstop talking the whole clip (tv, people chatting): not someone calling him
+        sent = sent.filter(t => now - t < 60000);
+        if (now < restUntil) return drop();                                       // noisy room: taking a break
+        if (sent.length >= 10) { restUntil = now + 45000; sent = []; return drop(); }
+        sent.push(now);
+      }
       const done = rec; rec = null;
       done.onstop = async () => {
         inFlight++;
         try {
           const r = await limit(fetch(api(performance.now() < armedUntil ? '/transcribe' : '/transcribe?wake=1'), { method: 'POST', body: new Blob(done.parts, { type: done.parts[0] && done.parts[0].type || '' }) }), 15000);
-          if (r.ok && ears === me) { const { text } = await r.json(); heard(text || ''); }
+          if (r.ok && ears === me) { const { text } = await r.json(); if (new RegExp('\\b' + NAME + '\\b', 'i').test(text || '')) sent = []; heard(text || ''); }
         } catch (e) {}
         inFlight--;
       };
@@ -1109,10 +1118,10 @@ async function startEars() {
     }
   }, 50);
   // while he talks: short overlapping clips, only looking for his name
-  let nextCut = 0, waiting = 0, cutFrom = 0;
+  let nextCut = 0, waiting = 0, cutFrom = 0, sent = [], restUntil = 0;   // sent/restUntil: cloud hey robo backs off in noisy rooms
   function listenOver(now) {
     if (now < nextCut) return;
-    nextCut = now + 2200;   // fewer clips while he talks = less work for the pc
+    nextCut = now + (onCloud() ? 3400 : 2200);   // fewer clips while he talks = less work (and fewer cloud credits)
     const parts = [], cut = slim();
     cut.ondataavailable = e => parts.push(e.data);
     cut.onstop = async () => {
@@ -2081,6 +2090,30 @@ function setClean(on) {
 }
 $('clean').addEventListener('click', () => setClean(!clean));
 
+// ---- his voice on cloud robo: "free" = the device's own good voice (costs nothing), "cloud" = odysseus (uses credits) ----
+let voicePick = '';
+try { voicePick = localStorage.getItem('roboVoice') || ''; } catch (e) {}
+function freeVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const vs = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
+  return vs.find(v => /natural|neural/i.test(v.name)) || vs.find(v => v.name === 'Google US English') || vs.find(v => /google/i.test(v.name))
+      || vs.find(v => /samantha|siri|premium|enhanced/i.test(v.name)) || null;   // only good ones. robotic old voices don't count
+}
+const useFree = () => onCloud() && !!freeVoice() && voicePick !== 'cloud';   // free is the default whenever the device has a good voice
+function setVoicePick(pick) {
+  voicePick = pick; try { localStorage.setItem('roboVoice', pick); } catch (e) {}
+  showVoiceTile();
+}
+function showVoiceTile() {
+  const t = $('voicepick'); t.hidden = !(onCloud() && freeVoice());
+  if (!t.hidden) { tile(t, 'voice', true); t.querySelector('i').textContent = useFree() ? 'free' : 'cloud'; }
+}
+$('voicepick').addEventListener('click', () => {
+  setVoicePick(useFree() ? 'cloud' : 'free');
+  say(useFree() ? "This is my free voice. It doesn't use any credits." : "This is my cloud voice. It sounds nicer, but uses credits.", 'happy');
+});
+if ('speechSynthesis' in window) speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', showVoiceTile);
+setTimeout(showVoiceTile, 0);
 // his ai brain sometimes says he's doing stuff he isn't ("i'm flashing colors now!"). so: if he says it, he does it
 function followThrough(text) {
   const t = String(text).toLowerCase();
@@ -2259,7 +2292,7 @@ async function startUp() {
   try { seen = !!localStorage.getItem('roboLoaded'); } catch (e) {}
   if (seen) {
     $('bootbar').remove(); bootAt = performance.now();
-    if (served) clipFor('Yeah?').catch(() => {});
+    if (served && !useFree()) clipFor('Yeah?').catch(() => {});
     updateWeather();
     return;
   }
@@ -2283,7 +2316,7 @@ async function startUp() {
     const r = await fetch(ollama('/api/tags'));
     return r.ok ? 'ok' : 'brain offline';
   });
-  await step(74, 'warming up voice', async () => { if (!served) return ''; await clipFor('Yeah?'); return 'ok'; });
+  await step(74, 'warming up voice', async () => { if (!served) return ''; if (useFree()) return 'free voice'; await clipFor('Yeah?'); return 'ok'; });
   await step(91, place ? 'checking weather' : 'no city, skipping weather', async () => { if (place) await updateWeather(); return ''; });
   await step(100, 'calibrating eyes', null, 480);
   await wait(250); clearInterval(counter); pct.textContent = '100%';
