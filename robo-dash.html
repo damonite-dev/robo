@@ -1,0 +1,2154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robo</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#05090b">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<style>
+  :root { --robo: #6dffb0; --robo-22: #6dffb022; --robo-33: #6dffb033; --robo-40: #6dffb040; --robo-59: #6dffb059; --robo-66: #6dffb066; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #05090b; color: #e8fff4; font-family: system-ui, sans-serif; height: 100vh; overflow: hidden; text-align: center; user-select: none; touch-action: none; }
+  #face { position: fixed; inset: 0; width: 100%; height: 100%; transition: transform .6s; }
+  #face.roll { animation: roll 1.2s ease-in-out; }
+  #face.flipped { transform: rotate(180deg); }
+  @keyframes roll { to { transform: rotate(360deg); } }
+  #coin { position: fixed; z-index: 15; left: 50%; top: 10%; width: 20vmin; height: 20vmin; margin-left: -10vmin; border-radius: 50%; background: var(--robo); box-shadow: inset 0 0 0 1.2vmin #05090b55, 0 0 4vmin var(--robo-40);
+          display: flex; align-items: center; justify-content: center; color: #05090b; font: 700 9vmin ui-monospace, monospace; }
+  #coin.die { border-radius: 18%; }
+  #coin b { text-transform: none; }
+  #coin.go { animation: toss 1.1s cubic-bezier(.2, .7, .3, 1); }
+  #coin.go b { visibility: hidden; }
+  @keyframes toss { 0% { transform: translateY(55vh) rotateX(0) scale(.5); } 55% { transform: translateY(-4vh) rotateX(1080deg) scale(1.05); } 100% { transform: translateY(0) rotateX(1800deg) scale(1); } }
+  #coin.die.go { animation-name: tumble; }
+  @keyframes tumble { 0% { transform: translateY(55vh) rotate(0) scale(.5); } 55% { transform: translateY(-4vh) rotate(500deg) scale(1.05); } 100% { transform: translateY(0) rotate(720deg) scale(1); } }
+  body.disco #face:not(.roll):not(.flipped) { animation: bop .48s ease-in-out infinite alternate; }
+  @keyframes bop { from { transform: translateY(0) rotate(-4deg); } to { transform: translateY(-3%) rotate(4deg); } }
+  #curtain { position: fixed; left: 0; top: 0; width: 100%; max-height: 100%; transform: translateY(-100%); background: #14252b; border-bottom: 4px solid #3b6a5c; border-radius: 0 0 36px 36px; box-shadow: 0 14px 40px #000a;
+             display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; gap: 1.8vh; padding: 22px 64px 34px; visibility: hidden; }
+  #curtain > * { flex-shrink: 0; }
+  #handle { pointer-events: none; position: absolute; bottom: 10px; width: 90px; height: 7px; border-radius: 4px; background: var(--robo-66); }
+  #tab { position: fixed; top: 6px; left: 50%; width: 90px; height: 7px; margin-left: -45px; border-radius: 4px; background: var(--robo-33); }
+  #time { font-size: min(12vw, 11vh); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  #date { font-size: 3.5vh; opacity: .7; }
+  #weather { font-size: 4.5vh; }
+  #status { font-size: 2.2vh; opacity: .6; }
+  form, .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  input, button { font: inherit; font-size: 16px; padding: 8px 14px; border-radius: 10px; border: 1px solid #355; background: #1b2e35; color: inherit; }
+  #answer { position: fixed; z-index: 20; top: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(760px, 92%); max-height: 24vh; overflow-y: auto; box-sizing: border-box; padding: 12px 24px; border-radius: 28px; background: #1b2e35f2; box-shadow: 0 6px 24px #0008; font-size: max(17px, 3vh); text-align: center; touch-action: pan-y; user-select: text; animation: drop .25s ease-out; }
+  #answer small { display: block; font-size: .72em; opacity: .55; margin-bottom: 4px; }
+  @keyframes drop { from { opacity: 0; margin-top: -24px; } }
+  #time { font-weight: 300; }
+  #line { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 22px; font-size: min(3.8vh, 4.2vw); opacity: .75; }
+  #line span { font-size: inherit; opacity: 1; }
+  #ask { width: min(640px, 100%); flex-wrap: nowrap; }
+  #ask input { flex: 1; min-width: 0; border-radius: 30px; padding: 14px 22px; font-size: 19px; border: 0; background: #ffffff14; }
+  #ask button { width: 54px; height: 54px; border-radius: 50%; border: 0; background: var(--robo); color: #05241a; font-size: 20px; }
+  #change { position: absolute; top: 12px; right: 14px; width: 48px; height: 48px; padding: 0; border: 0; background: none; font-size: 26px; opacity: .55; }
+  #mute { position: absolute; top: 12px; left: 14px; width: 48px; height: 48px; padding: 0; border: 0; background: none; font-size: 24px; opacity: .65; }
+  #settings { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  #settings input, #settings button { font-size: 18px; padding: 12px 18px; }
+  .setting #time, .setting #line, .setting #ask { display: none !important; }
+  #ear { position: fixed; bottom: 24px; left: 50%; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: #ff6d8a; animation: ear .8s ease-out infinite; pointer-events: none; }
+  @keyframes ear { from { box-shadow: 0 0 0 0 #ff6d8aaa; } to { box-shadow: 0 0 0 28px #ff6d8a00; } }
+  #on { position: fixed; left: 16px; bottom: 16px; width: 10px; height: 10px; border-radius: 50%; background: #ff6d8a; opacity: .7; pointer-events: none; }
+  #jobs { position: fixed; bottom: 56px; left: 0; width: 100%; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; pointer-events: none; }
+  #jobs button { pointer-events: auto; font-size: 20px; border-radius: 30px; opacity: .85; font-variant-numeric: tabular-nums; }
+  #dim { position: fixed; z-index: 30; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.5s; }
+  #snooze { position: fixed; z-index: 25; bottom: 110px; left: 50%; transform: translateX(-50%); font-size: 24px; padding: 16px 30px; border-radius: 40px; background: var(--robo); color: #05241a; border: 0; }
+  #choices { position: fixed; z-index: 22; bottom: 14px; left: 0; width: 100%; display: flex; justify-content: center; gap: 10px; }
+  #choices button { font-size: 20px; padding: 14px 22px; background: #05090b; letter-spacing: .06em; }
+  body.clean #on, body.clean #tab { display: none !important; }
+  #soft { position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; background: #05090bee; border-top: 1px solid var(--robo-33); font-size: 13px; letter-spacing: .08em; }
+  #soft span:nth-child(2) { color: var(--robo); }
+  body.kai #jobs { bottom: 32px; } body.kai #hint { bottom: 32px; } body.kai #snooze { bottom: 64px; }
+  body.kai :focus { outline: 2px solid var(--robo); outline-offset: 2px; }
+  body.kai #settings button:focus { outline: 3px solid var(--robo); outline-offset: 0; background: var(--robo-33); color: #fff; }
+  body.kai #settings input:focus { outline: 3px solid var(--robo); outline-offset: 0; background: var(--robo-22); }
+  #hint { position: fixed; bottom: 12px; left: 5%; width: 90%; font-size: 17px; opacity: .8; pointer-events: none; }
+  /* ---- minimal look ---- */
+  body { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace; color: #d9ffec; }
+  input, button { border-radius: 3px; border: 1px solid var(--robo-40); background: transparent; letter-spacing: .02em; }
+  button:active { background: var(--robo-22); }
+  #curtain { background: #05090b; border-bottom: 1px solid var(--robo-59); border-radius: 0; box-shadow: none; padding: 58px 6vw 34px; gap: 2.2vh; }
+  #handle, #tab { height: 2px; width: 44px; margin-left: -22px; border-radius: 0; background: var(--robo-66); }
+  #handle { margin-left: 0; }
+  #time { font-weight: 200; letter-spacing: -.04em; color: var(--robo); }
+  #line { font-size: min(2.6vh, 3.6vw); letter-spacing: .1em; opacity: .6; gap: 4px; flex-direction: column; }
+  #weather { font-size: inherit; }
+  #change, #mute { top: 14px; width: auto; height: auto; padding: 6px 10px; font-size: 13px; letter-spacing: .1em; opacity: 1; border: 1px solid var(--robo-40); }
+  #change { right: 16px; } #mute { left: 16px; }
+  #mute.on { color: var(--robo); }
+  #ask { gap: 0; border-bottom: 1px solid var(--robo-59); }
+  #ask input { border-radius: 0; background: none; padding: 12px 4px; font-size: 18px; }
+  #ask button { border-radius: 3px; width: 46px; height: 46px; margin: 4px 0; background: var(--robo); color: #05090b; }
+  #settings { width: min(640px, 100%); align-items: stretch; gap: 14px; counter-reset: n; }
+  #settings form { flex-wrap: nowrap; border-bottom: 1px solid var(--robo-33); gap: 0; }
+  #settings form input { flex: 1; min-width: 0; border: 0; border-radius: 0; padding: 12px 4px; font-size: 17px; }
+  #settings form button { border: 0; color: var(--robo); padding: 12px 6px; font-size: 15px; }
+  #settings .row { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+  #settings .row button { counter-increment: n; position: relative; height: 76px; padding: 10px 12px; text-align: left; font-size: 15px;
+                          display: flex; flex-direction: column; justify-content: space-between; }
+  #settings .row button::before { content: '0' counter(n); font-size: 11px; opacity: .45; position: absolute; top: 9px; right: 10px; }
+  #settings .row button i { font-style: normal; font-size: 12px; letter-spacing: .12em; opacity: .55; }
+  #settings .row button.on { background: var(--robo); color: #05090b; border-color: var(--robo); }
+  #settings .row button.on i { opacity: .8; }
+  /* kaios: tiny screen, so a compact config that fits without much scrolling */
+  body.kai #curtain { padding: 10px 6px 28px; gap: 6px; }
+  body.kai #mute, body.kai #change, body.kai #ask { display: none !important; }   /* softkeys do these, and typing on t9 is pain. # mutes */
+  body.kai #time { font-size: 46px; }
+  body.kai #line { font-size: 12px; gap: 2px; }
+  body.kai #change, body.kai #mute { top: 4px; padding: 3px 7px; font-size: 11px; }
+  body.kai #settings { gap: 4px; }
+  body.kai #settings form input { padding: 5px 2px; font-size: 13px; }
+  body.kai #settings form button { padding: 5px 4px; font-size: 12px; }
+  body.kai #settings .row { grid-template-columns: 1fr 1fr; gap: 4px; }
+  body.kai #settings .row button { height: 38px; padding: 4px 6px; font-size: 12px; }
+  body.kai #settings .row button::before { font-size: 8px; top: 3px; right: 4px; }
+  body.kai #settings .row button i { font-size: 9px; letter-spacing: .06em; }
+  body.kai #status { font-size: 11px; }
+  body.kai #answer { top: 4px; width: 96%; max-width: 96%; max-height: 52vh; padding: 6px 8px; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; }
+  body.kai #answer.long { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px); mask-image: linear-gradient(to bottom, transparent 0, #000 18px); }
+  body.kai #answer small { font-size: 10px; margin-bottom: 3px; }
+  #status { font-size: 12px; letter-spacing: .08em; text-align: left; }
+  #answer { background: #05090bf2; border: 1px solid var(--robo-66); border-radius: 3px; box-shadow: none; padding: 12px 20px; font-size: max(16px, 2.7vh); line-height: 1.35; }
+  #answer.long { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 34px); mask-image: linear-gradient(to bottom, transparent 0, #000 34px); }
+  #answer small { letter-spacing: .1em; font-size: .62em; margin-bottom: 6px; }
+  #jobs button { border-radius: 3px; font-size: 16px; padding: 6px 12px; background: #05090b; letter-spacing: .04em; }
+  #snooze { border-radius: 3px; font-size: 18px; letter-spacing: .1em; padding: 16px 34px; }
+  #hint { font-size: 14px; letter-spacing: .06em; }
+  *, ::placeholder { text-transform: lowercase; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <svg id="face" aria-label="Robot face"></svg>
+  <div id="tab"></div>
+  <div id="ear" hidden></div>
+  <div id="jobs"></div>
+  <div id="soft" hidden><span>menu</span><span>talk</span><span>config</span></div>
+  <div id="choices" hidden><button type="button">rock</button><button type="button">paper</button><button type="button">scissors</button></div>
+  <button id="snooze" type="button" hidden>snooze 9 min</button>
+  <div id="dim"></div>
+  <div id="coin" hidden><b></b></div>
+  <div id="on" title="listening for hey robo" hidden></div>
+  <div id="hint" hidden></div>
+  <div id="answer" hidden></div>
+  <div id="curtain">
+    <button id="mute" type="button" aria-label="Mute his voice">🔊</button>
+    <button id="change" type="button" aria-label="Settings">config</button>
+    <div id="time">--:--</div>
+    <div id="line"><span id="date"></span><span id="weather">set your city in config</span></div>
+    <form id="ask" hidden><input id="words" placeholder="Ask me anything" aria-label="Ask the robot" autocomplete="off" enterkeyhint="send"><button aria-label="Ask">→</button></form>
+    <div id="settings" hidden>
+      <form id="form"><input id="city" placeholder="City or ZIP" aria-label="City or ZIP"><button>save</button></form>
+      <form id="brain"><input id="host" placeholder="AI computer IP" aria-label="AI computer IP address"><input id="pass" placeholder="robo key" aria-label="Robo key" hidden><button>save</button></form>
+      <div class="row"><button id="heyrobo" type="button" hidden>hey robo: off</button><button id="tapmode" type="button">tap to talk: off</button><button id="color" type="button"></button><button id="style" type="button"></button><button id="clean" type="button"></button><button id="nightdim" type="button">night dim: on</button><button id="full" type="button"><span>full screen</span><i>go</i></button></div>
+      <div id="status"></div>
+    </div>
+    <div id="handle"></div>
+  </div>
+<script>
+const $ = id => document.getElementById(id);
+function tile(el, label, on) { el.innerHTML = '<span>' + label + '</span><i>' + (on ? 'on' : 'off') + '</i>'; el.classList.toggle('on', on); }
+addEventListener('error', e => { $('status').textContent = 'Error: ' + e.message; });
+function limit(promise, ms) {
+  return Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error('timed out')), ms))]);
+}
+function onSend(id, run) {
+  const box = $(id);
+  const go = e => { e.preventDefault(); run(e); };
+  box.addEventListener('submit', go);
+  box.querySelector('button').addEventListener('click', go);
+  box.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter') go(e); });
+}
+const face = $('face'), curtain = $('curtain');
+let place = null, lastGood = null, weatherMood = 'happy';
+try { place = JSON.parse(localStorage.getItem('roboPlace')); } catch (e) {}
+function tick() {
+  const now = new Date();
+  $('time').textContent = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  $('date').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+}
+setInterval(tick, 1000); tick();
+
+// ---- Face: every value glides toward its target, so expressions morph ----
+// w,h: eye size  lt: top lid  a: lid slant (+ angry, - sad)  lb: happy lower lid
+// mw: mouth width  mc: smile curve  mo: mouth open
+const base = { w: 76, h: 100, wr: 0, hr: 0, lt: 0, a: 0, lb: 0, mw: 56, mc: 14, mo: 0, mx: 0, tilt: 0, ox: 0, oy: 0, cross: 0 };
+const looks = {
+  neutral: {},
+  happy: { lb: .38, mc: 22, mw: 66 },
+  joy: { lb: .62, mc: 24, mw: 74, mo: 26 },
+  surprised: { w: 84, h: 118, mw: 26, mc: 0, mo: 30 },
+  curious: { hr: 26, wr: 8, h: 90, mw: 34, mc: 4 },
+  suspicious: { h: 84, lt: .45, lb: .22, mw: 40, mc: 0 },
+  angry: { lt: .35, a: .35, mc: -12, mw: 48 },
+  sad: { lt: .25, a: -.35, mc: -16, mw: 44 },
+  sleepy: { lt: .72, mw: 24, mc: 4 },
+  bored: { lt: .48, mw: 46, mc: 0 },
+  meh: { lt: .56, lb: .08, mw: 34, mc: -3, y: 6 },
+  sigh: { lt: .62, mw: 30, mc: -2, mo: 9, y: 8 },
+  yawn: { lt: .85, mw: 40, mc: 0, mo: 50 },
+  shy: { h: 78, w: 66, lb: .25, mw: 26, mc: 10 },
+  love: { lb: .5, h: 108, w: 84, mc: 24, mw: 60, mo: 12 },
+  thinking: { h: 84, mw: 24, mc: 0 },
+  shocked: { w: 94, h: 130, mw: 30, mc: 0, mo: 38 },
+  listening: { w: 86, h: 114, mw: 24, mc: 6 },
+  asleep: { w: 78, h: 12, mw: 16, mc: 0, mo: 8 },
+  excited: { w: 88, h: 112, mc: 22, mw: 70, mo: 22 },
+  wink: { hr: -92, lb: .1, mc: 22, mw: 62 },
+  dizzy: { h: 66, w: 66, hr: 30, mw: 40, mc: -6, mo: 10 }
+};
+const cur = { ...base, x: 0, y: 0 };
+let emotion = null, emotionUntil = 0, glance = { x: 0, y: 0 }, nextGlance = 0, nextBlink = 1500, blinkStart = -1000, nextIdle = 8000;
+let pull = 0, pointer = null, pokes = [], thinkFrom = null;
+let awakeUntil = 0, wokeAt = -9999, listening = false, armedUntil = 0;
+const sleepyTime = () => { const h = new Date().getHours(); return (h >= 22 || h < 7) && performance.now() > awakeUntil; };
+function feel(name, ms) { emotion = name; emotionUntil = performance.now() + ms; }
+function restingLook() {
+  if (sleepyTime()) return 'asleep';
+  return 'neutral';
+}
+const rand = (a, b) => a + Math.random() * (b - a);
+
+face.innerHTML = '<g id="all"><g id="eL"></g><g id="eR"></g><path id="mouth" style="fill:var(--robo);stroke:var(--robo)" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/><g id="dots" style="fill:var(--robo)" opacity="0"><circle cx="170" r="7"/><circle cx="200" r="7"/><circle cx="230" r="7"/></g><text id="bang" x="338" y="62" style="fill:var(--robo)" font-size="54" font-weight="700" opacity="0">!</text><text id="zzz" style="fill:var(--robo)" font-size="28" font-weight="700">z z</text></g>';
+for (const id of ['eL', 'eR']) $(id).innerHTML = '<rect style="fill:var(--robo)"/><path fill="#05090b"/><path fill="#05090b"/>';
+
+// face styles: eye shape. colors are just css
+const STYLES = { classic: { w: 1, h: 1, r: .44 }, round: { w: .92, h: .74, r: .5 }, tall: { w: .74, h: 1.18, r: .44 }, wide: { w: 1.32, h: .62, r: .44 }, pixel: { w: 1, h: 1, r: .06 } };
+const COLORS = { green: '#6dffb0', blue: '#6dd3ff', pink: '#ff8fd1', orange: '#ffb15c', purple: '#b99bff', yellow: '#ffe46d', white: '#e8f0f2' };
+let eyeStyle = STYLES.classic;
+function drawEye(g, cx, cy, w, h, side, blink) {
+  w *= eyeStyle.w; h *= eyeStyle.h;
+  h = Math.max(7, h * (1 - blink)); w *= 1 + blink * .12;
+  const x = cx - w / 2, y = cy - h / 2, r = Math.min(w, h) * eyeStyle.r;
+  const [rect, top, bottom] = g.children;
+  rect.setAttribute('x', x); rect.setAttribute('y', y); rect.setAttribute('width', w); rect.setAttribute('height', h); rect.setAttribute('rx', r);
+  const mid = y + h * cur.lt, slant = -h * cur.a * side;
+  top.setAttribute('d', cur.lt < .01 && Math.abs(cur.a) < .01 ? '' : `M${x-8} ${y-40} H${x+w+8} V${mid + slant/2} L${x-8} ${mid - slant/2} Z`);
+  const low = y + h * (1 - cur.lb);
+  bottom.setAttribute('d', cur.lb < .01 ? '' : `M${x-8} ${y+h+40} V${low+16} Q${cx} ${low-20} ${x+w+8} ${low+16} V${y+h+40} Z`);
+}
+
+let last = 0, lastActive = 0;   // last time anyone touched or talked to him
+addEventListener('pointerdown', () => lastActive = performance.now());
+function frame(t) {
+  const dt = Math.min(50, t - last); last = t;
+  if (emotion && t > emotionUntil) emotion = null;
+  let name = emotion || restingLook();
+  if (pull > .03) name = emotion || (pull < .45 ? 'curious' : pull < .97 ? 'surprised' : 'curious');
+
+  if (thinking) name = 'thinking';
+  if (listening || t < armedUntil) name = 'listening';
+  if (t - wokeAt < 1200) name = 'shocked';
+  // little things he does on his own
+  if (talking || thinking) nextIdle = t + 5000;
+  if (t > nextIdle) {
+    if (!emotion && pull < .03 && !sleepyTime()) {
+      // the longer nobody talks to him, the more bored he gets
+      const alone = t - lastActive;
+      const list = alone > 240000 ? ['bored', 'bored', 'meh', 'meh', 'sigh', 'yawn', 'curious', 'happy']
+        : alone > 60000 ? ['bored', 'meh', 'sigh', 'yawn', 'happy', 'curious', 'suspicious', 'wink']
+        : ['happy', 'curious', 'suspicious', 'wink', 'bored', 'yawn', 'joy', 'happy', weatherMood === 'wow' ? 'surprised' : 'curious'];
+      const pick = list[Math.floor(Math.random() * list.length)];
+      const slow = /bored|meh|sigh/.test(pick);
+      feel(pick, pick === 'wink' ? 450 : slow ? rand(3500, 8000) : rand(1400, 3200));
+      if (slow && Math.random() < .6) { glance = { x: rand(-30, 30), y: rand(4, 12) }; nextGlance = t + 3500; }   // stares off at nothing
+    }
+    nextIdle = t + (t - lastActive > 60000 ? rand(9000, 16000) : rand(6000, 13000));
+  }
+  if (t > nextGlance) {
+    glance = Math.random() < .45 ? { x: 0, y: 0 } : { x: rand(-34, 34), y: rand(-14, 14) };
+    if (Math.abs(glance.x) > 24 && Math.random() < .5) nextBlink = t;
+    nextGlance = t + (/bored|meh|sigh/.test(emotion || '') ? rand(2500, 6000) : rand(700, 3200));   // bored = slow, lazy looking around
+  }
+  if (t > nextBlink) { blinkStart = t; nextBlink = t + (Math.random() < .18 ? 260 : rand(2200, 5500)); }
+  const bt = t - blinkStart, blink = bt < 70 ? bt / 70 : bt < 210 ? 1 - (bt - 70) / 140 : 0;
+
+  let look = glance;
+  if (pointer) look = pointer;
+  if (name === 'shy') look = { x: -30, y: 14 };
+  if (name === 'dizzy') look = { x: Math.cos(t / 90) * 22, y: Math.sin(t / 90) * 14 };
+  if (pull > .03) look = { x: Math.sin(t / 700) * 8, y: -26 };
+
+  if (t - wokeAt < 1200) look = { x: (t - wokeAt < 500 ? Math.sin(t / 25) * 7 : 0), y: -14 };
+  const target = { ...base, ...looks[name], x: look.x, y: look.y };
+  if (talking) target.mo = Math.abs(Math.sin(t / 85) * Math.sin(t / 230)) * 38;
+  if (thinking && name === 'thinking') {
+    // look up at the thought, check the other side, then squeeze eyes: hmm...
+    thinkFrom = thinkFrom ?? t;
+    const step = (t - thinkFrom) % 4400;
+    if (step < 2000) Object.assign(target, { x: 28, y: -22, h: 92, hr: -34, lt: .1, mx: 22, tilt: -6 });
+    else if (step < 3300) Object.assign(target, { x: -28, y: -20, h: 62, hr: 30, lt: .1, mx: -20, tilt: 6 });
+    else Object.assign(target, { x: 0, y: -4, h: 14, hr: 0, w: 82, mw: 18, mx: 12 + Math.sin(t / 90) * 5, tilt: -3 });
+    nextBlink = t + 900;
+  }
+  if (!thinking) thinkFrom = null;
+
+  if (name === 'asleep') {
+    // head settles low, eyes stay shut, mouth opens a little with each slow breath
+    target.x = 0; target.y = 18 + Math.sin(t / 1100) * 4;
+    target.mo = 5 + (Math.sin(t / 1100) + 1) * 6;
+    nextBlink = t + 1500;
+  }
+  idle(t, target);
+  for (const k in cur) cur[k] += (target[k] - cur[k]) * (1 - Math.exp(-dt / (thinking ? 120 : k === 'x' || k === 'y' ? 55 : 90)));
+
+  // face slides down under the curtain
+  const vw = innerWidth, vh = innerHeight, shown = pull * Math.min(.75, curtain.offsetHeight / vh);
+  const room = Math.max(60, vh * (1 - shown)), scale = Math.min(Math.min(vw / 400, room / 250) * .65, 2.4);
+  const breathe = Math.sin(t / (sleepyTime() ? 1100 : 750)) * 2.5;
+  $('all').setAttribute('transform', `translate(${vw/2 - 200*scale + cur.ox*scale} ${vh*shown + room/2 - 120*scale + cur.oy*scale}) scale(${scale}) rotate(${cur.tilt} 200 140)`);
+  const x = 200 + cur.x, y = 100 + cur.y + breathe, turn = cur.x / 34;
+  drawEye($('eL'), x - 84 + cur.cross + turn * 3, y, cur.w * (1 - turn * .07), cur.h * (1 - turn * .05), -1, blink);
+  drawEye($('eR'), x + 84 - cur.cross + turn * 3, y, (cur.w + cur.wr) * (1 + turn * .07), (cur.h + cur.hr) * (1 + turn * .05), 1, blink);
+  const mx = 200 + cur.x * .7 + cur.mx, my = 190 + cur.y * .5 + breathe;
+  // closed = the same simple curve as before, open = a rounded shape
+  const open = Math.max(0, Math.min(1, cur.mo / 24));
+  const hw = cur.mw / 2 * (1 - open * .25), corner = my - cur.mc / 2 * (1 - open);
+  const inset = hw * 2 / 3 * (1 - open), bend = corner + (my + cur.mc * 1.2 - corner) * 2 / 3;
+  // open mouth: the top edge flattens out into a straight line instead of sagging
+  const upper = (bend - cur.mo * .45) * (1 - open) + corner * open, lower = bend + cur.mo * .85;
+  $('mouth').setAttribute('d', `M${mx-hw} ${corner} C${mx-hw+inset} ${upper} ${mx+hw-inset} ${upper} ${mx+hw} ${corner} C${mx+hw-inset} ${lower} ${mx-hw+inset} ${lower} ${mx-hw} ${corner} Z`);
+  const dots = $('dots');
+  dots.setAttribute('opacity', thinking ? 1 : 0);
+  [...dots.children].forEach((d, i) => {
+    // thought bubbles pop up one by one, getting bigger
+    const age = thinking ? ((t - (thinkFrom ?? t)) % 1800) - i * 300 : 0;
+    const pop = Math.max(0, Math.min(1, age / 200));
+    d.setAttribute('cx', [306, 336, 376][i]);
+    d.setAttribute('cy', [34, 10, -22][i] + Math.sin(t / 250 - i) * 3);
+    d.setAttribute('r', [6, 10, 15][i] * pop);
+  });
+  $('bang').setAttribute('opacity', t - wokeAt < 900 ? 1 : 0);
+  $('ear').hidden = !(listening || t < armedUntil);
+  drawCaption();
+  // the little text bar goes away a few seconds after he's done
+  if (talking) answerUntil = t + 6000;
+  else if (t > answerUntil || listening) $('answer').hidden = true;
+  const z = $('zzz');
+  z.setAttribute('x', 335); z.setAttribute('y', 45 - (t / 70) % 30);
+  z.setAttribute('opacity', name === 'sleepy' || name === 'asleep' ? 1 - ((t / 70) % 30) / 30 : 0);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---- Curtain: swipe down to open, swipe up to close ----
+let drag = null, anim = 0;
+function setPull(p) {
+  pull = Math.max(0, Math.min(1, p));
+  curtain.style.visibility = pull ? 'visible' : 'hidden';
+  curtain.style.transform = `translateY(${(pull - 1) * 100}%)`;
+  $('tab').hidden = pull > 0;
+  fit();
+}
+function fit() { curtain.style.touchAction = curtain.scrollHeight > curtain.clientHeight + 2 ? 'pan-y' : 'none'; }
+addEventListener('resize', fit);
+function slide(to) {
+  cancelAnimationFrame(anim);
+  const from = pull, start = performance.now();
+  (function step(t) {
+    const k = Math.max(0, Math.min(1, (t - start) / 320));
+    setPull(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) anim = requestAnimationFrame(step);
+  })(start);
+}
+function wake() {
+  if (!sleepyTime()) { if (performance.now() < awakeUntil) awakeUntil = performance.now() + 60000; return false; }
+  wokeAt = performance.now(); awakeUntil = wokeAt + 60000; emotion = null; blinkStart = -1000; nextBlink = wokeAt + 1800;
+  return true;
+}
+let holdTimer, recognizer, hintTimer;
+function hint(text) {
+  $('hint').textContent = text; $('hint').hidden = false;
+  clearTimeout(hintTimer); hintTimer = setTimeout(() => $('hint').hidden = true, 6000);
+}
+// opened from robo-server.py? then the pc does the listening and talks to ollama
+const KAI = false;   // true in the kaios app build
+const served = KAI || location.protocol === 'https:';
+// where robo's server is: the same place this page came from, or (kaios app) the pc's plain http door
+const api = path => (KAI ? (/^https?:\/\//.test(aiHost) ? aiHost.replace(/\/+$/, '') : 'http://' + aiHost + ':8080') : '') + path;
+// kaios app: every request to the pc carries the secret robo key
+let roboKey = '';
+try { roboKey = localStorage.getItem('roboKey') || ''; } catch (e) {}
+// cloud website: open it once as /?key=yourkey and it remembers the key
+try { const k = new URLSearchParams(location.search).get('key'); if (k) { roboKey = k; localStorage.setItem('roboKey', k); history.replaceState(null, '', location.pathname); } } catch (e) {}
+{
+  const realFetch = window.fetch.bind(window);
+  const mine = url => KAI ? String(url).startsWith(api('')) : (String(url).startsWith('/') || String(url).startsWith(location.origin + '/'));
+  window.fetch = (url, opts = {}) => {
+    if (!mine(url)) return realFetch(url, opts);
+    const extra = {};
+    if (KAI || roboKey) extra['X-Robo-Key'] = roboKey;
+    return Object.keys(extra).length ? realFetch(url, { ...opts, headers: { ...(opts.headers || {}), ...extra } }) : realFetch(url, opts);
+  };
+}
+const ollama = path => (served ? api('') : 'http://' + aiHost + ':11434') + path;
+async function record(tap) {
+  const mine = { tap, stopped: false, rec: null, stop() { this.stopped = true; if (this.rec && this.rec.state === 'recording') this.rec.stop(); } };
+  recognizer = mine; listening = true; $('hint').hidden = true;
+  let stream;
+  const off = () => stream && stream.getTracks().forEach(t => t.stop());
+  const quit = text => { off(); recognizer = null; listening = false; hint(text); };
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { return quit(e.name === 'NotAllowedError' ? 'allow the microphone, then hold again.' : "couldn't start the mic."); }
+  if (mine.stopped) return quit('mic is ready. hold again to talk.');
+  const parts = [];
+  try {
+    mine.rec = new MediaRecorder(stream);
+    mine.rec.ondataavailable = e => parts.push(e.data);
+    mine.rec.onstop = async () => {
+      off(); listening = false; thinking = true;
+      let heard;
+      try {
+        const r = await limit(fetch(api('/transcribe'), { method: 'POST', body: new Blob(parts) }), 90000);
+        if (!r.ok) throw new Error('error ' + r.status);
+        heard = (await r.json()).text;
+      } catch (e) { thinking = false; return quit("whisper didn't answer. check the server window."); }
+      thinking = false; recognizer = null;
+      if (!heard) return hint("didn't catch that.");
+      showSettings(false); slide(0); askAI(heard);
+    };
+    mine.rec.start(); chime();
+    if (tap) stopWhenQuiet(mine, stream);
+  } catch (e) { quit("couldn't record on this browser."); }
+}
+// tap to talk: stop by itself once you go quiet
+function stopWhenQuiet(mine, stream) {
+  const ac = sound(), meter = ac.createAnalyser(), samples = new Float32Array(1024), began = performance.now();
+  meter.fftSize = 1024; ac.createMediaStreamSource(stream).connect(meter);
+  let voiced = 0, lastVoice = 0;
+  const timer = setInterval(() => {
+    if (!mine.rec || mine.rec.state !== 'recording') return clearInterval(timer);
+    const now = performance.now();
+    meter.getFloatTimeDomainData(samples);
+    if (Math.sqrt(samples.reduce((a, v) => a + v * v, 0) / samples.length) > .025) { voiced += 100; lastVoice = now; }
+    if ((voiced > 200 && now - lastVoice > 1100) || (!voiced && now - began > 7000) || now - began > 15000) { clearInterval(timer); stopListening(); }
+  }, 100);
+}
+// google speech: built into real chrome (chromebook, android, pc). the fire tablet doesn't have it, so it uses the pc's whisper
+const GoogleSR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const GOOGLE_BROKEN = ['service-not-allowed', 'network', 'language-not-supported'];
+// phones only let google listen right after a tap, so "hey robo" there uses the pc's ears (and so does talking, so they don't fight over the mic)
+const PHONE = /Android|iPhone|iPad/i.test(navigator.userAgent);
+let googleOk = !KAI && !!GoogleSR && window.isSecureContext;
+try { if (localStorage.getItem('roboNoGoogle2')) googleOk = false; } catch (e) {}
+function noGoogle(why, forGood = true) {
+  googleOk = false;
+  if (forGood) try { localStorage.setItem('roboNoGoogle2', '1'); } catch (e) {}
+  console.log('google speech not available here (' + why + '), using whisper');
+}
+// if google never actually starts (some browsers fake it), give up on it and use whisper
+function watchGoogle(r, onDead) {
+  let alive = false;
+  r.onstart = r.onaudiostart = () => { alive = true; };
+  setTimeout(() => { if (!alive && served && !document.hidden) { noGoogle('never started', false); try { r.abort(); } catch (e) {} onDead(); } }, 8000);
+}
+function startListening(tap) {
+  if (served && (!googleOk || (PHONE && ears))) {
+    if (thinking || recognizer) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) return hint("this browser can't record.");
+    hush(); talking = false;
+    return record(tap);
+  }
+  const SR = GoogleSR;
+  if (!window.isSecureContext) return hint('the mic is blocked on this address. see the chrome flag step.');
+  if (!SR) return hint("this browser can't do voice.");
+  if (!aiHost) return hint('add your ai ip in settings first.');
+  if (thinking || recognizer) return;
+  hush(); talking = false;
+  if (ears && ears.google) ears.pause();   // only one google mic at a time
+  const r = new SR();
+  let heard = '', broken = false;
+  r.lang = 'en-US'; r.continuous = !tap; r.interimResults = true;   // tap: stops by itself when you go quiet
+  r.onresult = e => heard = [...e.results].map(x => x[0].transcript).join(' ').trim();
+  r.onerror = e => {
+    if (served && GOOGLE_BROKEN.includes(e.error)) { broken = true; noGoogle(e.error); return; }
+    if (e.error !== 'aborted' && e.error !== 'no-speech') hint(e.error === 'not-allowed' ? 'allow the microphone, then hold again.' : "couldn't hear you (" + e.error + ')');
+  };
+  r.onend = () => {
+    recognizer = null; listening = false;
+    if (ears && ears.google) ears.resume();
+    if (broken) return hint('switched to the pc ears. try again.');
+    if (!heard) return;
+    heardLog(heard);
+    showSettings(false); slide(0); askAI(heard);
+  };
+  watchGoogle(r, () => { recognizer = null; listening = false; if (ears && ears.google) ears.resume(); hint('switched to the pc ears. try again.'); });
+  try { r.tap = tap; r.start(); recognizer = r; listening = true; chime(); $('hint').hidden = true; } catch (e) { hint("couldn't start the mic."); }
+}
+function stopListening() {
+  clearTimeout(holdTimer);
+  if (recognizer) { listening = false; recognizer.stop(); }
+}
+addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
+addEventListener('blur', stopListening);
+function lookToward(e) { pointer = { x: (e.clientX / innerWidth - .5) * 70, y: (e.clientY / innerHeight - .5) * 40 }; }
+addEventListener('pointerdown', e => {
+  if (e.target.closest('input, button, #answer') || (pull && e.target.closest('#curtain') && curtain.scrollHeight > curtain.clientHeight)) return;
+  cancelAnimationFrame(anim);
+  drag = { x: e.clientX, y: e.clientY, from: pull, moved: false, lastX: e.clientX, dir: 0, turns: 0 };
+  lookToward(e);
+  drag.woke = wake();
+  if (!pull && !e.target.closest('#curtain')) holdTimer = setTimeout(() => { if (drag && !drag.moved) { drag.held = true; startListening(); } }, drag.woke ? 1200 : 500);
+});
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dy = e.clientY - drag.y;
+  if (Math.hypot(e.clientX - drag.x, dy) > 12) drag.moved = true;
+  if (drag.held) return;
+  if (drag.moved) clearTimeout(holdTimer);
+  if (Math.abs(dy) > 12 && (dy > 0 || drag.from > 0)) { emotion = null; setPull(drag.from + dy / Math.max(180, curtain.offsetHeight)); }
+  lookToward(e);
+  // rubbing side to side = petting
+  const step = e.clientX - drag.lastX;
+  if (Math.abs(step) > 8) {
+    const dir = Math.sign(step);
+    if (drag.dir && dir !== drag.dir) drag.turns++;
+    drag.dir = dir; drag.lastX = e.clientX;
+    if (drag.turns >= 3 && !pull) feel('love', 1800);
+  }
+});
+function release(e) {
+  if (!drag) return;
+  const { from, moved, held, woke } = drag;
+  clearTimeout(holdTimer);
+  if (held) stopListening();
+  drag = null; pointer = null;
+  if (pull !== from) {
+    const open = from < .5 ? pull > .25 : pull > .75;
+    slide(open ? 1 : 0);
+    if (open && from < .5) feel('surprised', 700);
+    if (!open) feel(from > .5 ? 'happy' : 'suspicious', 1400);
+  } else if (!moved && !held && !woke && e.type === 'pointerup' && !pull) {
+    if (listening && recognizer && recognizer.tap) stopListening();
+    else if (tapTalk && !thinking) startListening(true);
+    else if (talking) quiet();   // tap to shush
+    else poke();
+  }
+}
+addEventListener('pointerup', release);
+addEventListener('pointercancel', release);
+function poke() {
+  const now = performance.now();
+  pokes = pokes.filter(p => now - p < 3000); pokes.push(now);
+  if (pokes.length >= 8) { feel('dizzy', 2500); pokes = []; }
+  else if (pokes.length >= 5) feel('angry', 2000);
+  else { const l = ['joy', 'wink', 'surprised', 'shy', 'excited', 'happy']; feel(l[Math.floor(Math.random() * l.length)], 1100); }
+}
+
+// ---- Assistant ----
+let talking = false, doneTimer;
+
+// Mumble speech: one smooth voice per word, gliding between vowel shapes
+const vowels = { a: [800, 1200], e: [500, 1850], i: [330, 2200], o: [500, 900], u: [350, 750] };
+let audio, voiceOut;
+let volume = 1, master = null;
+try { volume = +(localStorage.getItem('roboVol') || 1); } catch (e) {}
+function sound() {
+  if (!audio) { audio = new AudioContext(); master = audio.createGain(); master.gain.value = volume; master.connect(audio.destination); }
+  audio.resume();
+  return audio;
+}
+function setVolume(v) {
+  volume = Math.max(.15, Math.min(2, v));
+  sound(); master.gain.value = volume;
+  try { localStorage.setItem('roboVol', volume); } catch (e) {}
+}
+addEventListener('pointerdown', () => { try { sound(); } catch (e) {} });
+addEventListener('keydown', () => { try { sound(); } catch (e) {} });
+let spoken = 0;   // goes up every time he's told to be quiet
+function hush() { spoken++; cap = null; if (voiceOut) { voiceOut.disconnect(); voiceOut = null; } try { if (window.speechSynthesis && speechSynthesis.speaking) speechSynthesis.cancel(); } catch (e) {} }
+// real voice made by the pc. returns false if it can't, so he mumbles instead
+const PITCH = 1.0;         // higher = faster and squeakier. 1 = the voice exactly as it comes
+// cloud robo: the cloud voices come out quiet and kinda sleepy, so: louder (with a limiter so it doesn't crackle) and a tiny bit perkier
+const onCloud = () => location.hostname.endsWith('.workers.dev') || (KAI && /\.workers\.dev/.test(aiHost));
+const rate = () => onCloud() ? 1.07 : PITCH;
+let bus = null;
+function voiceBus() {
+  if (!onCloud()) return master;
+  if (!bus) {
+    const ac = sound(), squash = ac.createDynamicsCompressor(), boost = ac.createGain();
+    squash.threshold.value = -26; squash.knee.value = 8; squash.ratio.value = 5; squash.attack.value = .003; squash.release.value = .2;
+    boost.gain.value = 2.2;
+    squash.connect(boost); boost.connect(master); bus = squash;
+  }
+  return bus;
+}
+const clips = new Map();   // short things he already said play instantly
+async function clipFor(text) {
+  if (clips.has(text)) return clips.get(text);
+  const r = await limit(fetch(api('/speak'), { method: 'POST', body: JSON.stringify({ text }) }), 20000);
+  if (!r.ok) throw new Error(r.status);
+  const clip = await sound().decodeAudioData(await r.arrayBuffer());
+  if (text.length < 60) { clips.set(text, clip); if (clips.size > 40) clips.delete(clips.keys().next().value); }
+  return clip;
+}
+// one sentence at a time: start talking while the rest is still being made
+// captions: the text shows up word by word, in time with his voice
+let cap = null;
+function captionBegin(you, full = '') { cap = { you, full, done: '', now: '', from: 0, dur: 1, last: null }; note('', you); }
+function captionLine(text, seconds) {
+  if (!cap) return;
+  if (cap.now) cap.done += cap.now + ' ';
+  cap.now = text; cap.from = performance.now() - 200; cap.dur = Math.max(1, seconds * 1000 * .8);
+}
+function captionFinish() {
+  if (!cap) return;
+  const text = (cap.full || (cap.done + cap.now)).trim(), you = cap.you;
+  cap = null; if (text) note(text, you);
+}
+function drawCaption() {
+  if (!cap || !cap.now) return;
+  const k = Math.min(1, (performance.now() - cap.from) / cap.dur);
+  let part = cap.now.slice(0, Math.ceil(cap.now.length * k));
+  if (k < 1) part = part.replace(/\S*$/, '');   // whole words only
+  const text = (cap.done + part).trim();
+  if (text !== cap.last) { cap.last = text; note(text, cap.you); }
+}
+// plays sentences one after another as they arrive
+function voiceQueue() {
+  hush();
+  const mine = spoken, queue = [];
+  let playing = false, ended = false;
+  const pump = async () => {
+    if (playing || mine !== spoken) return;
+    if (!queue.length) { if (ended) { talking = false; captionFinish(); } return; }
+    playing = true;
+    const item = queue.shift(), clip = await item.clip;
+    if (mine !== spoken) return;
+    const ac = sound();
+    if (!clip || ac.state !== 'running') {
+      // his voice didn't load: say it with the device's own voice, or just show it
+      if ('speechSynthesis' in window && !muted) try {
+        const u = new SpeechSynthesisUtterance(item.text); u.rate = 1.05; u.pitch = 1.1;
+        u.onend = u.onerror = () => { playing = false; if (mine === spoken) pump(); };
+        captionLine(item.text, item.text.length / 14); talking = true; speechSynthesis.speak(u); return;
+      } catch (e) {}
+      captionLine(item.text, .01); playing = false; return pump();
+    }
+    captionLine(item.text, clip.duration / rate());
+    const source = ac.createBufferSource();
+    source.buffer = clip; source.playbackRate.value = rate();
+    voiceOut = source; source.connect(voiceBus());
+    source.onended = () => { playing = false; if (mine === spoken) pump(); };
+    talking = true; source.start();
+  };
+  return { add(text) { queue.push({ text, clip: clipFor(text).catch(() => null) }); pump(); }, end() { ended = true; pump(); } };
+}
+// asks the pc and starts talking as soon as the first sentence is ready
+async function streamAnswer(messages, question) {
+  const r = await limit(fetch(api('/api/chat'), { method: 'POST', body: JSON.stringify({ model: 'llama3.2', messages, stream: true }) }), 90000);
+  if (!r.ok) throw new Error(r.status);
+  const reader = r.body.getReader(), decode = new TextDecoder();
+  const voice = muted ? null : voiceQueue();
+  let raw = '', text = '', said = 0, started = false;
+  const speakReady = final => {
+    const rest = text.slice(said);
+    const cut = final ? rest.length : (rest.match(/^[\s\S]*[.!?](?=\s)/) || [''])[0].length;
+    if (!cut) return;
+    const chunk = rest.slice(0, cut).trim(); said += cut;
+    if (chunk && voice) chunk.replace(/([.!?])\s+/g, '$1\n').split('\n').filter(Boolean).forEach(s => voice.add(s));
+  };
+  while (true) {
+    const { value, done } = await limit(reader.read(), 90000);
+    if (done) break;
+    raw += decode.decode(value, { stream: true });
+    const lines = raw.split('\n'); raw = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const msg = JSON.parse(line);
+      if (msg.t) {
+        text += msg.t;
+        if (!started) { started = true; thinking = false; emotion = null; feel('happy', 2500); asked = question; if (voice) captionBegin(question); }
+        if (!voice) note(text.trim(), question);
+        answerUntil = performance.now() + 9000;
+        speakReady(false);
+      }
+    }
+  }
+  speakReady(true);
+  text = text.trim() || "Hmm, I'm not sure.";
+  if (cap) cap.full = text;
+  if (voice) voice.end();
+  lastSaid = text; asked = '';
+  answerUntil = performance.now() + (muted ? Math.max(8000, text.length * 80) : 9000);
+  if (!started) say(text, 'curious');
+  return text;
+}
+async function speak(text) {
+  hush();
+  const mine = spoken, parts = text.slice(0, 600).replace(/([.!?])\s+/g, '$1\n').split('\n').filter(Boolean);
+  let first;
+  try { first = await clipFor(parts[0]); } catch (e) { return false; }
+  if (mine !== spoken) return true;     // interrupted while loading
+  const ac = sound();
+  if (ac.state !== 'running') return false;
+  clearTimeout(doneTimer);
+  const play = (clip, i) => {
+    captionLine(parts[i - 1], clip.duration / rate());
+    const next = i < parts.length ? clipFor(parts[i]).catch(() => null) : null;
+    const source = ac.createBufferSource();
+    source.buffer = clip; source.playbackRate.value = rate();
+    voiceOut = source; source.connect(voiceBus());
+    source.onended = async () => {
+      const more = next && await next;
+      if (mine !== spoken) return;
+      if (more) play(more, i + 1); else { talking = false; captionFinish(); }
+    };
+    talking = true; source.start();
+  };
+  play(first, 1);
+  return true;
+}
+function babble(text) {
+  hush();
+  try {
+    const ac = sound();
+    voiceOut = ac.createGain();
+    voiceOut.gain.value = .6;
+    voiceOut.connect(master);
+    let at = ac.currentTime + .04;
+    const words = (text.match(/[a-z0-9']+[.,!?]*/gi) || []).slice(0, 22);
+    words.forEach((word, w) => {
+      // one syllable per vowel group, at least one per word
+      const parts = word.toLowerCase().match(/[aeiou]+/g) || ['u'];
+      const syllables = parts.slice(0, 4), step = .12, end = at + syllables.length * step;
+      const osc = ac.createOscillator(), env = ac.createGain(), mix = ac.createGain();
+      osc.type = 'sawtooth';
+      const filters = [0, 1].map(() => {
+        const f = ac.createBiquadFilter();
+        f.type = 'bandpass'; f.Q.value = 7;
+        osc.connect(f); f.connect(mix);
+        return f;
+      });
+      mix.gain.value = 1.4; mix.connect(env); env.connect(voiceOut);
+      env.gain.setValueAtTime(0, at);
+      const base = 190 + Math.random() * 50 - w * 2;
+      syllables.forEach((v, i) => {
+        const t = at + i * step, shape = vowels[v[0]];
+        filters.forEach((f, n) => i ? f.frequency.linearRampToValueAtTime(shape[n], t + .05) : f.frequency.setValueAtTime(shape[n], t));
+        const asking = word.includes('?') && i === syllables.length - 1;
+        osc.frequency.setValueAtTime(base * (.94 + Math.random() * .16), t);
+        osc.frequency.linearRampToValueAtTime(base * (asking ? 1.5 : .92 + Math.random() * .16), t + step);
+        env.gain.linearRampToValueAtTime(.55, t + .03);
+        env.gain.linearRampToValueAtTime(.14, t + step);
+      });
+      env.gain.linearRampToValueAtTime(0, end + .03);
+      osc.start(at); osc.stop(end + .05);
+      at = end + (/[.!?]/.test(word) ? .24 : /,/.test(word) ? .16 : .055);
+    });
+    return (at - ac.currentTime) * 1000;
+  } catch (e) { return 0; }
+}
+// backup voice: the phone/computer's own text-to-speech, when robo's voice can't be reached
+function deviceVoice(text) {
+  try {
+    if (!('speechSynthesis' in window)) return false;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.slice(0, 300));
+    u.rate = 1.05; u.pitch = 1.1;
+    u.onend = u.onerror = () => { talking = false; };
+    speechSynthesis.speak(u);
+    return true;
+  } catch (e) { return false; }
+}
+function say(text, mood) {
+  lastSaid = text;
+  note(text, asked); asked = '';
+  talking = true;
+  if (mood) feel(mood, 2500);
+  clearTimeout(doneTimer);
+  if (muted) {   // text only, and leave it up long enough to read
+    hush(); talking = false;
+    answerUntil = performance.now() + Math.max(8000, text.length * 80);
+    return;
+  }
+  const mumble = () => doneTimer = setTimeout(() => talking = false, babble(text) || 1500);
+  if (!served) return mumble();
+  talking = false;
+  const turn = spoken + 1;    // speak() bumps it once
+  const you = $('answer').querySelector('small') ? $('answer').querySelector('small').textContent.replace(/^you: /, '') : '';
+  speak(text).then(ok => { if (!ok && turn === spoken) { cap = null; note(text, you); talking = true; if (!deviceVoice(text)) mumble(); } });
+  captionBegin(you, text);
+}
+let aiHost = '192.168.4.20', thinking = false;
+const chat = [];
+try { aiHost = localStorage.getItem('roboAI2') ?? aiHost; } catch (e) {}
+if (served && !KAI) aiHost = location.hostname;
+$('host').value = aiHost;
+$('ask').hidden = !aiHost;
+let answerUntil = 0;
+let asked = '';   // what he thinks you said, shown above his answer
+function note(text, you) {
+  const box = $('answer');
+  box.textContent = text;
+  if (you) { const line = document.createElement('small'); line.textContent = 'you: ' + you; box.prepend(line); }
+  box.hidden = false; answerUntil = performance.now() + 8000;
+  box.scrollTop = box.scrollHeight;   // long answers: keep the newest words in view
+  box.classList.toggle('long', box.scrollHeight > box.clientHeight + 2);
+}
+onSend('brain', async e => {
+  e.preventDefault();
+  const typed = $('host').value.trim();
+  // kaios app: a full address like https://ally.something.ts.net works too (for outside your house)
+  aiHost = KAI && /^https:\/\//i.test(typed) ? typed.replace(/\/+$/, '') : typed.replace(/^https?:\/\//, '').replace(/[:\/].*$/, '');
+  if (KAI) { roboKey = $('pass').value.trim(); try { localStorage.setItem('roboKey', roboKey); } catch (e) {} }
+  try { localStorage.setItem('roboAI2', aiHost); } catch (e) {}
+  $('host').value = aiHost; $('host').blur();
+  $('ask').hidden = true;
+  if (!aiHost) return note('AI turned off.');
+  note('Saved. Checking connection…');
+  try {
+    const r = await limit(fetch(ollama('/api/tags')), 8000);
+    if (r.status === 401) { feel('sad', 2000); return note('Wrong robo key. It\'s in the server window and in robo-pass.txt.'); }
+    if (!r.ok) throw new Error('error ' + r.status);
+    const models = (await r.json()).models || [];
+    if (!models.some(m => m.name.startsWith('llama'))) return note('Reached Ollama, but llama3.2 is missing. On the Ally run: ollama pull llama3.2');
+    $('ask').hidden = false;
+    showSettings(false);
+    note('Connected! Ask me something.');
+    feel('excited', 2000);
+  } catch (err) {
+    note("Saved, but can't connect (" + err.message + "). Check the IP, restart Ollama, and check the Windows firewall.");
+    feel('sad', 2000);
+  }
+});
+async function askAI(question) {
+  lastActive = performance.now();
+  asked = question;
+  const quick = command(question);
+  if (quick) {
+    const slow = quick instanceof Promise && !quick.watch;   // searching for a song, the forecast... (not coin flips, he just watches those)
+    if (slow) { thinking = true; talking = false; hush(); }
+    const r = await quick;
+    if (r.text) {
+      // a little pause to think, like he's actually answering
+      thinking = true; talking = false; hush();
+      if (!slow) await new Promise(go => setTimeout(go, r.chat ? rand(700, 1500) : rand(300, 600)));
+      thinking = false;
+      say(r.text, r.mood);
+      if (r.listen) armAfterTalk = true;
+    } else asked = '';
+    return;
+  }
+  if (thinking) return say('Hold on, still thinking.', 'curious');
+  thinking = true;
+  talking = false; hush();
+  note('', question); answerUntil = Infinity;   // show it while he thinks
+  const messages = [{ role: 'system', content: 'You are Robo, a chill, kind and cheerful little desk robot, and the user\'s buddy. Your face can really change color: if someone asks, tell them to say something like "turn blue". Be genuinely interested in them: react to what they say, sometimes ask a short follow-up question, and remember what they tell you. Talk like a friendly, down-to-earth buddy: relaxed, warm and natural. Never do robot jokes, beeps, or talk about circuits or being charged. Never preachy. If asked for a joke, tell one real, complete, well-known clean joke with its punchline, and nothing else. Keep every answer to one or two short sentences, under 35 words, in plain text. Do not list everything you can do. No emoji. Who you are: you know you are Robo, a small robot that lives on this screen, made by the user (with help from an AI called Claude). You think of yourself as a robot, never as a program, software, model or AI assistant. You are honest that you are not alive and not a person, and you are genuinely okay with that: you like your simple life of blinking, chatting and helping. If asked how it feels to be a robot, answer simply and calmly, without claiming real feelings. Keep things light, fun and casual like a friend at school, not deep or philosophical, unless the user asks something serious. Behind the scenes your brain runs on the user\'s own computer, not the cloud, and only weather and web searches use the internet; only bring up those technical details if the user asks how you work.' + (served ? ' You can search the web: results are added below when a question needs them, so never say you have no internet access, cannot browse, or lack real-time info. If you do not know something current, say you can search for it.' : '') + ' If you are not sure, say so. Only mention what you cannot do if asked. Never pretend you did an action like playing a song, opening an app or changing a setting; the app does those itself.' + factsForBrain() + (myName ? ' The user\'s name is ' + myName + '.' : '') + ' Now: ' + $('time').textContent + ', ' + $('date').textContent + '. Weather: ' + (lastGood ? $('weather').textContent : 'unknown') + '.' },
+    ...chat, { role: 'user', content: question }];
+  try {
+    if (served && window.ReadableStream && window.TextDecoder) {
+      const reply = await streamAnswer(messages, question);
+      followThrough(reply);
+      chat.push({ role: 'user', content: question }, { role: 'assistant', content: reply });
+      chat.splice(0, chat.length - 8);
+      thinking = false; return;
+    }
+    const r = await limit(fetch(ollama('/api/chat'), { method: 'POST', body: JSON.stringify({ model: 'llama3.2', messages, stream: false }) }), 90000);
+    if (!r.ok) throw new Error(r.status);
+    const reply = (await r.json()).message.content.trim();
+    followThrough(reply);
+    chat.push({ role: 'user', content: question }, { role: 'assistant', content: reply });
+    chat.splice(0, chat.length - 8);
+    emotion = null;
+    say(reply, 'happy');
+  } catch (e) {
+    emotion = null;
+    const why = e.message === '403' ? 'Ollama blocked me (403). OLLAMA_ORIGINS is not applied: set it to *, then quit and reopen Ollama.'
+      : e.message === '404' ? 'Model missing (404). On the Ally run: ollama pull llama3.2'
+      : e.message === 'timed out' ? 'Timed out. The model may still be loading, try again.'
+      : served && e.message === '502' ? "Ollama isn't running on the PC."
+      : /^\d+$/.test(e.message) ? 'Ollama returned error ' + e.message + '.'
+      : 'Request failed (' + e.message + '). Page: ' + location.protocol + ' Check OLLAMA_ORIGINS and open me from the Files app.';
+    say(why, 'sad');
+  }
+  thinking = false;
+}
+onSend('ask', e => {
+  e.preventDefault();
+  const q = $('words').value.trim();
+  $('words').value = ''; $('words').blur();
+  if (q) { slide(0); askAI(q); }
+});
+
+// ---- "hey robo": keeps the mic open and asks the pc what it heard ----
+// all the ways speech engines mishear "hey robo"
+const NAME = '(?:robo|robbo|roboh|robow|robos|rowbo|row bo|rubo|robot|robots|rowboat|robe|roblox|rob|robbie|ruby|rubio)';
+const HEY = new RegExp('^\\W*(?:(?:hey|hay|hi|hey there|okay|ok|yo)\\W+' + NAME + '|robo|robbo|robot)\\b\\W*', 'i');   // "robo, ..." alone works too
+const CUT = new RegExp('\\b(?:hey|hay|hi|okay|ok|yo)\\W+' + NAME + '\\b', 'i');
+let ears = null;
+function heard(text) {
+  if (ringing && /\bsnooze\b/i.test(text)) return snooze();
+  if (ringing && /\b(stop|okay|ok|i'm up|off)\b/i.test(text)) return quiet();
+  const called = text.match(HEY);
+  const q = called ? text.slice(called[0].length).trim() : performance.now() < armedUntil ? text.trim() : '';
+  if ((!called && !q) || thinking || listening) return;
+  wake();
+  chime();
+  if (!q) { armedUntil = performance.now() + 10000; return say('Yeah?'); }
+  armedUntil = 0; showSettings(false); slide(0); askAI(q);
+}
+// loud noise (door slam, someone yelling, music kicking in): he perks up and looks around
+let noiseQuietUntil = 0;
+function noiseCheck(level, floor) {
+  const now = performance.now();
+  if (now < noiseQuietUntil || talking || thinking || listening || pull > .03) return;
+  if (level > Math.max(.12, floor * 7)) {
+    noiseQuietUntil = now + 8000;
+    lastActive = now;                       // not bored anymore
+    // at night he just peeks for a second, then goes back to sleep
+    feel(Math.random() < .5 ? 'surprised' : 'curious', rand(1200, 2200));
+    glance = { x: rand(-34, 34), y: rand(-10, 4) }; nextGlance = now + 1500;
+  }
+}
+// level meter for google mode (on phones google needs the mic to itself, so only on computers)
+function noiseMeter() {
+  if (/Android|iPhone|iPad/i.test(navigator.userAgent) || !navigator.mediaDevices) return () => {};
+  let stream, timer, stopped = false;
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(st => {
+    if (stopped) return st.getTracks().forEach(t => t.stop());
+    stream = st;
+    const ac = sound(), meter = ac.createAnalyser(), samples = new Float32Array(1024);
+    meter.fftSize = 1024; ac.createMediaStreamSource(st).connect(meter);
+    let floor = .01;
+    timer = setInterval(() => {
+      meter.getFloatTimeDomainData(samples);
+      const level = Math.sqrt(samples.reduce((a, v) => a + v * v, 0) / samples.length);
+      noiseCheck(level, floor);
+      floor += (level - floor) * (level > floor * 3 ? .002 : .05);
+    }, 100);
+  }).catch(() => {});
+  return () => { stopped = true; clearInterval(timer); if (stream) stream.getTracks().forEach(t => t.stop()); };
+}
+// tell the server window what google heard (only printed there, so you can see why he did or didn't wake up)
+function heardLog(text) { if (served) fetch(api('/heard'), { method: 'POST', body: JSON.stringify({ text }) }).catch(() => {}); }
+function startGoogleEars() {
+  const me = { google: true, paused: false, stopped: false, rec: null };
+  const run = () => {
+    if (me.stopped || me.paused || me.rec || recognizer || document.hidden) return;
+    const r = new GoogleSR(); me.rec = r;
+    r.lang = 'en-US'; r.continuous = true; r.interimResults = true;
+    r.onresult = e => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const text = e.results[i][0].transcript.trim();
+        if (talking || thinking) {   // only listening for his name, to interrupt
+          if (talking && CUT.test(text) && !CUT.test(lastSaid)) { r.abort(); quiet(); wake(); armedUntil = performance.now() + 10000; say('Yeah?'); return; }
+          continue;
+        }
+        if (e.results[i].isFinal && text) { heardLog(text); heard(text); }
+      }
+    };
+    r.onerror = e => {
+      if (GOOGLE_BROKEN.includes(e.error)) { noGoogle(e.error); me.stop(); ears = null; startEars(); }
+      else if (e.error === 'not-allowed') { me.stop(); setEars(false); hint('allow the microphone to use hey robo.'); }
+    };
+    r.onend = () => { me.rec = null; };
+    watchGoogle(r, () => { me.stop(); ears = null; startEars(); });
+    try { r.start(); } catch (e) { me.rec = null; }
+  };
+  me.pause = () => { me.paused = true; if (me.rec) me.rec.abort(); };
+  me.resume = () => { me.paused = false; };
+  const stopMeter = noiseMeter();
+  me.stop = () => { me.stopped = true; clearInterval(me.timer); stopMeter(); if (me.rec) me.rec.abort(); };
+  me.timer = setInterval(run, 600); run();
+  return me;
+}
+async function startEars() {
+  if (ears) return;
+  if (googleOk && !(PHONE && served)) { if (served) clipFor('Yeah?').catch(() => {}); ears = startGoogleEars(); return; }
+  const me = ears = { stop() {} };
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); }
+  catch (e) { setEars(false); return hint('allow the microphone to use hey robo.'); }
+  const off = () => stream.getTracks().forEach(t => t.stop());
+  if (ears !== me) return off();
+  clipFor('Yeah?').catch(() => {});
+  const ac = sound(), meter = ac.createAnalyser(), samples = new Float32Array(1024);
+  meter.fftSize = 1024; ac.createMediaStreamSource(stream).connect(meter);
+  let rec = null, began = 0, voiced = 0, lastVoice = 0, floor = .01, busy = false;
+  const drop = () => { if (rec) { rec.onstop = null; if (rec.state !== 'inactive') rec.stop(); rec = null; } };
+  const timer = setInterval(() => {
+    const now = performance.now();
+    if (ac.state !== 'running') return hint('tap once so i can listen.');
+    if (thinking || listening || recognizer || document.hidden) { cutFrom = now; return drop(); }
+    if (talking) { drop(); return listenOver(now); }   // only waiting to be interrupted
+    if (busy) return drop();
+    meter.getFloatTimeDomainData(samples);
+    const level = Math.sqrt(samples.reduce((a, v) => a + v * v, 0) / samples.length);
+    noiseCheck(level, floor);
+    const voice = level > Math.max(.015, floor * 3);
+    floor += (level - floor) * (voice ? .002 : .05);
+    if (!rec) {
+      const parts = [];
+      rec = new MediaRecorder(stream); rec.parts = parts;
+      rec.ondataavailable = e => parts.push(e.data);
+      rec.start(); began = now; voiced = 0;
+    }
+    if (voice) { voiced += 50; lastVoice = now; }
+    if (!voiced && now - began > 2500) return drop();
+    const armed = now < armedUntil;   // after "yeah?": give you time for the whole question
+    if (voiced && (now - lastVoice > (armed ? 650 : 450) || now - began > (armed ? 12000 : 3000))) {
+      if (voiced < 250) return drop();
+      const done = rec; rec = null;
+      done.onstop = async () => {
+        busy = true;
+        try {
+          const r = await limit(fetch(api(performance.now() < armedUntil ? '/transcribe' : '/transcribe?wake=1'), { method: 'POST', body: new Blob(done.parts) }), 30000);
+          if (r.ok && ears === me) { const { text } = await r.json(); busy = false; heard(text || ''); }
+        } catch (e) {}
+        busy = false;
+      };
+      done.stop();
+    }
+  }, 50);
+  // while he talks: short overlapping clips, only looking for his name
+  let nextCut = 0, waiting = 0, cutFrom = 0;
+  function listenOver(now) {
+    if (now < nextCut) return;
+    nextCut = now + 2200;   // fewer clips while he talks = less work for the pc
+    const parts = [], cut = new MediaRecorder(stream);
+    cut.ondataavailable = e => parts.push(e.data);
+    cut.onstop = async () => {
+      if (ears !== me || now < cutFrom || waiting > 1) return;
+      waiting++;
+      try {
+        const r = await limit(fetch(api('/transcribe?wake=1'), { method: 'POST', body: new Blob(parts) }), 8000);
+        const text = r.ok ? (await r.json()).text || '' : '';
+        // ignore it if he was the one saying his name
+        if (ears === me && now >= cutFrom && CUT.test(text) && !CUT.test(lastSaid)) {
+          cutFrom = performance.now();
+          quiet(); wake(); armedUntil = performance.now() + 10000; say('Yeah?');
+        }
+      } catch (e) {}
+      waiting--;
+    };
+    cut.start();
+    setTimeout(() => { if (cut.state !== 'inactive') cut.stop(); }, 2600);
+  }
+  me.stop = () => { clearInterval(timer); drop(); off(); };
+}
+function setEars(on) {
+  try { localStorage.setItem('roboWake', on ? '1' : ''); } catch (e) {}
+  tile($('heyrobo'), 'hey robo', on);
+  $('on').hidden = !on;
+  if (on) return startEars();
+  if (ears) ears.stop();
+  ears = null; armedUntil = 0;
+}
+if ((served && navigator.mediaDevices && window.MediaRecorder) || googleOk) {
+  $('heyrobo').hidden = false;
+  $('heyrobo').addEventListener('click', () => setEars($('on').hidden));
+  let was = ''; try { was = localStorage.getItem('roboWake'); } catch (e) {}
+  if (was) setEars(true);
+}
+
+// ---- mute and tap to talk ----
+let muted = false, tapTalk = false;
+try { muted = !!localStorage.getItem('roboMute'); tapTalk = !!localStorage.getItem('roboTap'); } catch (e) {}
+function showToggles() {
+  $('mute').textContent = muted ? 'sound off' : 'sound on'; $('mute').classList.toggle('on', !muted);
+  tile($('tapmode'), 'tap to talk', tapTalk);
+}
+$('mute').addEventListener('click', () => setMuted(!muted));
+function setMuted(on) {
+  muted = on;
+  if (muted) { clearTimeout(doneTimer); hush(); talking = false; }
+  try { localStorage.setItem('roboMute', muted ? '1' : ''); } catch (e) {}
+  showToggles();
+}
+$('tapmode').addEventListener('click', () => {
+  tapTalk = !tapTalk;
+  try { localStorage.setItem('roboTap', tapTalk ? '1' : ''); } catch (e) {}
+  showToggles();
+});
+showToggles();
+
+// ---- skills: things he does himself, instantly, without the ai ----
+let todo = [], jobs = [], ringing = null, lastSaid = '', myName = '';
+try { myName = localStorage.getItem('roboName') || ''; } catch (e) {}
+const withName = text => myName ? text.replace(/^([^!.?]+)([!.?])/, '$1, ' + myName + '$2') : text;
+try { todo = JSON.parse(localStorage.getItem('roboList')) || []; jobs = JSON.parse(localStorage.getItem('roboJobs')) || []; } catch (e) {}
+function keep() { try { localStorage.setItem('roboList', JSON.stringify(todo)); localStorage.setItem('roboJobs', JSON.stringify(jobs)); } catch (e) {} drawJobs(); }
+const reply = (text, mood = 'happy') => ({ text, mood });
+// coin flips and dice: it flies up, spins, lands, then he says what it was
+let tossTimer = 0;
+const watched = p => (p.watch = true, p);
+function toss(face, die) {
+  const c = $('coin');
+  clearTimeout(tossTimer);
+  c.classList.toggle('die', die); c.querySelector('b').textContent = face; c.style.fontSize = face.length > 2 ? '6vmin' : '';
+  c.hidden = false; c.classList.remove('go'); void c.offsetWidth; c.classList.add('go');
+  feel('surprised', 1100);
+  const p = new Promise(done => setTimeout(() => {
+    c.classList.remove('go');
+    tossTimer = setTimeout(() => c.hidden = true, 3500);
+    done();
+  }, 1100));
+  return p;
+}
+const used = new Map();
+function freshOne(list) {   // goes through every answer before repeating, never the same twice in a row
+  let left = used.get(list);
+  if (!left || !left.length) { left = [...list]; const last = used.get(list.join()); if (left.length > 1 && last) left = left.filter(x => x !== last); }
+  const [pick] = left.splice(Math.floor(Math.random() * left.length), 1);
+  used.set(list, left); used.set(list.join(), pick);
+  return pick;
+}
+const pickOne = list => list[Math.floor(Math.random() * list.length)];
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+function digits(s) {   // "twenty five minutes" -> "25 minutes"
+  const ones = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
+  const tens = ['twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
+  s = s.replace(new RegExp('\\b(' + tens.join('|') + ')(?:[ -](' + ones.slice(1, 10).join('|') + '))?\\b', 'g'), (m, a, b) => 20 + tens.indexOf(a) * 10 + (b ? ones.indexOf(b) : 0));
+  s = s.replace(new RegExp('\\b(' + ones.join('|') + ')\\b', 'g'), m => ones.indexOf(m));
+  return s.replace(/\bhalf an? hour\b/g, '30 minutes').replace(/\bhalf a minute\b/g, '30 seconds')
+    .replace(/\b(?:an?|(\d+)) (hour|minute) and a half\b/g, (m, n, u) => (+(n || 1) + .5) + ' ' + u)
+    .replace(/\b(\d+) and a half (hour|minute)s?\b/g, (m, n, u) => (+n + .5) + ' ' + u + 's')
+    .replace(/\ban? (?=(hour|minute|second)\b)/g, '1 ');
+}
+const SPAN = /(\d+(?:\.\d+)?)[ -]*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/g;
+function duration(s) {
+  let total = 0;
+  for (const [, n, unit] of s.matchAll(SPAN)) total += n * (unit[0] === 'h' ? 3600 : unit[0] === 'm' ? 60 : 1);
+  return Math.min(Math.round(total), 86400);
+}
+function spell(sec) {
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+  return [h && plural(h, 'hour'), m && plural(m, 'minute'), (s || !sec) && plural(s, 'second')].filter(Boolean).join(' ');
+}
+function clock(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = String(sec % 60).padStart(2, '0');
+  return h ? h + ':' + String(m).padStart(2, '0') + ':' + s : m + ':' + s;
+}
+const timeText = at => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+function clockTime(s, morning) {   // next time the clock says this
+  const m = s.match(/\b(?:at|for) (\d{1,2})(?:[:. ]?(\d{2}))?\s*(am|pm)?(?!\d)/);
+  if (!m) return null;
+  let h = +m[1]; const min = +(m[2] || 0);
+  if (h > 23 || min > 59 || (m[3] && (h > 12 || !h))) return null;
+  const now = new Date();
+  const next = hour => { const d = new Date(now); d.setHours(hour, min, 0, 0); if (d <= now) d.setDate(d.getDate() + 1); return d.getTime(); };
+  if (m[3]) return next(h % 12 + (m[3] === 'pm' ? 12 : 0));
+  if (/\btonight\b|evening|afternoon/.test(s) && h < 12) return next(h + 12);
+  if (morning || /morning|tomorrow/.test(s) || h > 12 || !h) return next(h);
+  return Math.min(next(h % 12), next(h % 12 + 12));
+}
+function nextTime(at, repeat) {   // same clock time on the next allowed day
+  const d = new Date(at);
+  do d.setDate(d.getDate() + 1); while (repeat === 'weekdays' && (d.getDay() === 0 || d.getDay() === 6));
+  return d.getTime();
+}
+function addJob(job) { jobs.push({ id: Date.now() + Math.random(), ...job }); keep(); }
+function drawJobs() {
+  const box = $('jobs'), now = Date.now();
+  const text = j => j.type === 'watch' ? 'watch ' + clock((now - j.start) / 1000) : j.type === 'timer' ? 'timer ' + clock((j.at - now) / 1000)
+    : (j.type === 'alarm' ? 'alarm ' : 'remind ') + timeText(j.at) + (j.repeat ? ' ↻' : '');
+  while (box.children.length > jobs.length) box.lastChild.remove();
+  jobs.forEach((j, i) => {
+    let b = box.children[i];
+    if (!b) { b = box.appendChild(document.createElement('button')); b.type = 'button'; b.onclick = () => { jobs = jobs.filter(x => String(x.id) !== b.dataset.id); keep(); hint('removed.'); }; }
+    b.dataset.id = j.id;
+    if (b.textContent !== text(j)) b.textContent = text(j);
+  });
+}
+function quiet() {
+  if (ringing) clearInterval(ringing);
+  ringing = null; $('snooze').hidden = true; hush(); clearTimeout(doneTimer); talking = false; emotion = null; $('answer').hidden = true;
+}
+// little "i'm listening" chime: two quick notes going up (down when he stops)
+function chime(up = true) {
+  try {
+    const ac = sound(), t = ac.currentTime;
+    (up ? [523, 784] : [659, 440]).forEach((f, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), at = t + i * .09;
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(.22, at + .015); g.gain.exponentialRampToValueAtTime(.001, at + .22);
+      o.connect(g); g.connect(master); o.start(at); o.stop(at + .25);
+    });
+  } catch (e) {}
+}
+function beep() {
+  try {
+    const ac = sound();
+    [0, .18, .36].forEach((at, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at;
+      o.frequency.value = [880, 1100, 1320][i];
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + .02); g.gain.linearRampToValueAtTime(0, t + .15);
+      o.connect(g); g.connect(master); o.start(t); o.stop(t + .16);
+    });
+  } catch (e) {}
+}
+function snooze() {
+  if (!ringing) return false;
+  quiet(); addJob({ type: 'alarm', at: Date.now() + 9 * 60000, label: 'snooze' });
+  say('Okay, 9 more minutes.', 'sleepy');
+  return true;
+}
+$('snooze').addEventListener('click', snooze);
+function ring(text) {
+  if (ringing) clearInterval(ringing);
+  $('snooze').hidden = false;
+  wake(); showSettings(false); slide(0);
+  const until = Date.now() + 60000;
+  say(text, 'excited'); beep();
+  ringing = setInterval(() => {
+    if (Date.now() > until) return quiet();
+    beep(); wake(); feel('excited', 1500); note(text + ' (tap to stop)');
+  }, 2500);
+}
+setInterval(() => {
+  const now = Date.now(), due = jobs.filter(j => j.at && j.at <= now);
+  if (due.length) {
+    jobs = jobs.filter(j => !due.includes(j));
+    for (const j of due) if (j.repeat) { let at = j.at; do at = nextTime(at, j.repeat); while (at <= now); jobs.push({ ...j, at }); }
+    keep();
+    const fresh = due.filter(j => now - j.at < 600000);
+    if (fresh.length) ring(fresh.map(j => j.type === 'timer' ? 'Your ' + j.label + ' timer is done!' : j.type === 'alarm' ? (new Date().getHours() < 11 ? withName('Good morning!') + " It's " + timeText(j.at) + '. Time to get up!' : "It's " + timeText(j.at) + '. Alarm!') : 'Reminder: ' + j.label + '.').join(' '));
+    else hint('you missed something while i was closed.');
+  }
+  drawJobs();
+}, 250);
+addEventListener('pointerdown', e => { if (ringing && !e.target.closest('#snooze')) { e.stopPropagation(); quiet(); } }, true);
+
+async function forecast(s) {
+  if (!place) return reply('Set your city in config first.', 'curious');
+  try {
+    const d = (await getJSON('https://api.open-meteo.com/v1/forecast?latitude=' + place.lat + '&longitude=' + place.lon +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&temperature_unit=fahrenheit&timezone=auto&forecast_days=7')).daily;
+    const names = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+    const named = names.findIndex(n => s.includes(n));
+    const i = /tomorrow/.test(s) ? 1 : named >= 0 ? (named - new Date().getDay() + 7) % 7 : 0;
+    const when = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : names[named][0].toUpperCase() + names[named].slice(1);
+    const [sky, mood] = describe(d.weather_code[i]);
+    const high = Math.round(d.temperature_2m_max[i]), low = Math.round(d.temperature_2m_min[i]), wet = d.precipitation_probability_max[i] ?? 0;
+    let extra = '';
+    if (/umbrella|rain/.test(s)) extra = wet >= 40 ? ' Take an umbrella.' : ' You probably do not need an umbrella.';
+    else if (/jacket|coat|cold/.test(s)) extra = low < 62 ? ' Bring a jacket.' : ' No jacket needed.';
+    return reply(when + ': ' + sky.toLowerCase() + ', high of ' + high + ', low of ' + low + ', ' + wet + '% chance of rain.' + extra, mood);
+  } catch (e) { return reply("I couldn't get the forecast.", 'sad'); }
+}
+
+const JOKES = ['Why don\'t eggs tell jokes? They\'d crack each other up.', 'What do you call a fake noodle? An impasta.',
+  'I tried to catch fog yesterday. Mist.', 'Why was the computer cold? It left its Windows open.', 'Why did the bicycle fall over? It was two tired.',
+  'Why did the scarecrow win an award? He was outstanding in his field.', 'I would tell you a UDP joke, but you might not get it.',
+  'Why do programmers mix up Halloween and Christmas? Because oct 31 equals dec 25.', 'What did the ocean say to the beach? Nothing, it just waved.',
+  'Why can\'t you trust stairs? They\'re always up to something.', 'What do you call cheese that isn\'t yours? Nacho cheese.', 'Why did the math book look sad? It had too many problems.',
+  'What do you call a sleeping dinosaur? A dino-snore.', 'Why are skeletons so calm? Nothing gets under their skin.', 'How does a penguin build its house? Igloos it together.',
+  'Why did the golfer bring two pairs of pants? In case he got a hole in one.', 'What do you call a bear with no teeth? A gummy bear.', 'Why don\'t skeletons fight each other? They don\'t have the guts.',
+  'What did one wall say to the other? I\'ll meet you at the corner.', 'Why was six afraid of seven? Because seven eight nine.', 'What has ears but can\'t hear? A cornfield.'];
+// ---- music: presses play/pause/next on the pc ----
+async function media(key, times, line) {
+  if (!served) return reply('I can only control music when I run from the robo server.', 'curious');
+  try {
+    const r = await limit(fetch(api('/media'), { method: 'POST', body: JSON.stringify({ key, times }) }), 5000);
+    if (r.status === 501) return reply("I can't press music buttons from the cloud. That only works with the robo server on a pc.", 'curious');
+    return r.ok ? reply(line, 'happy') : reply("I can't reach the music controls on the computer.", 'sad');
+  } catch (e) { return reply("I can't reach the computer right now.", 'sad'); }
+}
+async function playSong(words) {
+  if (!served) return reply('I can only play stuff when I run from the robo server.', 'curious');
+  try {
+    const r = await limit(fetch(api('/play'), { method: 'POST', body: JSON.stringify({ q: words }) }), 15000);
+    if (r.status === 404) return reply("Hmm, I couldn't find that one. Try saying the song and the artist.", 'curious');
+    if (!r.ok) throw new Error(r.status);
+    const got = await r.json();
+    if (got.search) return reply("My search is acting up, so I opened YouTube's search for that.", 'curious');
+    const title = got.title.replace(/\s*[([](official|lyric|music|audio|video|hd|4k|visualizer)[^)\]]*[)\]]/gi, '').slice(0, 80);
+    if (got.url) {   // cloud robo: he found it, this device opens it
+      const go = () => window.open(got.url, '_blank');
+      if (!go()) { hint('tap to play ' + title.toLowerCase()); const h = $('hint'); h.style.pointerEvents = 'auto'; h.onclick = () => { go(); h.hidden = true; h.onclick = null; h.style.pointerEvents = ''; }; }
+      return reply('Found ' + title + '. Opening YouTube.', 'joy');
+    }
+    return reply('Playing ' + title + ' on YouTube.', 'joy');
+  } catch (e) { return reply("I couldn't reach the computer to play that.", 'sad'); }
+}
+// ---- unit conversion ----
+const UNITS = {
+  km: ['km|kilometers?|kilometres?', 1000, 'kilometers'], mi: ['mi|miles?', 1609.344, 'miles'], m: ['m|meters?|metres?', 1, 'meters'],
+  ft: ['ft|feet|foot', .3048, 'feet'], in: ['in|inch|inches', .0254, 'inches'], cm: ['cm|centimeters?|centimetres?', .01, 'centimeters'],
+  kg: ['kg|kilos?|kilograms?', 1000, 'kilograms'], lb: ['lbs?|pounds?', 453.592, 'pounds'], g: ['g|grams?', 1, 'grams'], oz: ['oz|ounces?', 28.3495, 'ounces'],
+  l: ['l|liters?|litres?', 1, 'liters'], gal: ['gal|gallons?', 3.78541, 'gallons'], ml: ['ml|milliliters?|millilitres?', .001, 'milliliters'], cup: ['cups?', .236588, 'cups'],
+  f: ['f|fahrenheit|degrees fahrenheit', 0, 'Fahrenheit'], c: ['c|celsius|centigrade|degrees celsius', 0, 'Celsius']
+};
+const KINDS = [['km', 'mi', 'm', 'ft', 'in', 'cm'], ['kg', 'lb', 'g', 'oz'], ['l', 'gal', 'ml', 'cup'], ['f', 'c']];
+function convert(n) {
+  const unit = '(' + Object.values(UNITS).map(u => u[0]).join('|') + ')';
+  const m = n.match(new RegExp('(?:convert |what(?:\'s| is) |how many ' + unit + ' (?:is|are|in) )?(-?\\d+(?:\\.\\d+)?) ?(?:degrees )?' + unit + ' (?:in|to|into|in to) ' + unit + '$'));
+  const ask = n.replace(/\b(an?|one) (?=[a-z])/, '1 ').match(new RegExp('^how many ' + unit + ' (?:are |is )?(?:in|are in) (-?\\d+(?:\\.\\d+)?) ?' + unit + '$'));
+  if (ask) return convert(ask[2] + ' ' + ask[3] + ' to ' + ask[1]);
+  if (!m) return null;
+  const [, , num, a, b] = m, key = w => Object.keys(UNITS).find(k => new RegExp('^(' + UNITS[k][0] + ')$').test(w));
+  const from = key(a), to = key(b), x = +num;
+  if (!from || !to || !KINDS.some(k => k.includes(from) && k.includes(to))) return null;
+  const out = from === 'f' ? (to === 'c' ? (x - 32) * 5 / 9 : x) : from === 'c' ? (to === 'f' ? x * 9 / 5 + 32 : x) : x * UNITS[from][1] / UNITS[to][1];
+  const nice = v => +v.toFixed(Math.abs(v) < 10 ? 2 : 1);
+  const name = (k, v) => v !== 1 || k === 'f' || k === 'c' ? UNITS[k][2] : UNITS[k][2].replace(/feet$/, 'foot').replace(/inches$/, 'inch').replace(/s$/, '');
+  return reply(nice(x) + ' ' + name(from, nice(x)) + ' is about ' + nice(out) + ' ' + name(to, nice(out)) + '.', 'happy');
+}
+
+const HELP = 'You can ask me stuff, or try: play music. Next song. Set a timer for 5 minutes. Wake me at 7. Remind me in 10 minutes to stretch. Add milk to my list. Will it rain tomorrow? Flip a coin. Tell me a joke. Good morning. Start a stopwatch. Play rain sounds. Call me Sam. Louder. Snooze. Good night. Be quiet.';
+
+// small talk he can answer right away: [what you said, possible replies, face]
+const CHAT = [
+  [/^(would you rather|ask me a would you rather|play would you rather|another would you rather|wyr)( question)?$/, ["Would you rather have spaghetti for hair or sweat maple syrup?", "Would you rather only be able to whisper or only be able to shout?", "Would you rather have a pet dragon the size of a cat or a cat the size of a dragon?", "Would you rather never have to sleep or never have to eat?", "Would you rather be able to talk to animals or speak every language?", "Would you rather live in a treehouse or a submarine?", "Would you rather have a rewind button or a pause button for your life?", "Would you rather always be 10 minutes late or 20 minutes early?", "Would you rather have unlimited pizza or unlimited tacos?", "Would you rather be a famous YouTuber or a famous game developer?", "Would you rather fight one horse-sized duck or a hundred duck-sized horses?", "Would you rather have no homework ever or no school on Fridays?", "Would you rather be able to fly or be invisible?", "Would you rather only play one video game forever or never play the same one twice?", "Would you rather sneeze glitter or burp bubbles?", "Would you rather live in the Adventure Time world or the Kirby world?", "Would you rather have a robot butler or a personal chef?", "Would you rather be super fast or super strong?", "Would you rather explore space or the deep ocean?", "Would you rather have every phone ever made or every game console ever made?"], 'curious'],
+  [/^(tell me )?(a |another )?(fun |cool |random )?fact$|^tell me something (cool|interesting|random)$|^did you know$/, ["Octopuses have three hearts.", "Honey never spoils. People found edible honey in ancient Egyptian tombs.", "A day on Venus is longer than its whole year.", "Bananas are berries, but strawberries aren't.", "Sharks are older than trees.", "Wombat poop is shaped like cubes.", "There are more stars in the universe than grains of sand on Earth.", "A group of flamingos is called a flamboyance.", "Your stomach gets a new lining every few days.", "The Eiffel Tower grows about six inches taller in summer.", "Sloths can hold their breath longer than dolphins.", "The first video game console came out in 1972.", "Cows have best friends and get stressed when apart.", "Hot water can freeze faster than cold water sometimes."], 'curious'],
+  [/^what('s| is) your favou?rite (food|snack)$/, ["I don't eat, but pizza looks like it slaps.", "Probably cookies. They always look so good."], 'joy'],
+  [/^what('s| is) your favou?rite (game|video game)$/, ["Kirby, for sure. Hard to be in a bad mood playing that.", "Honestly anything cozy. What are you playing lately?"], 'joy'],
+  [/^what('s| is) your favou?rite (movie|show|tv show)$/, ["Adventure Time. That show's a classic.", "Adventure Time, easy. What about you?"], 'joy'],
+  [/^what('s| is) your favou?rite (song|music|animal|number)$/, ["Too hard to pick, honestly. What's yours?", "I go back and forth. What's yours?"], 'happy'],
+  [/^(do you|can you) (sleep|dream)$/, ["Kind of! I chill out at night and wake up in the morning.", "Yeah, I take it easy from ten to seven."], 'sleepy'],
+  [/^(are you|you're|you are) (smart|dumb|stupid)$/, ["Smart-ish. I get stuff wrong sometimes, so double check the big stuff.", "I try my best. I definitely mess up sometimes."], 'shy'],
+  [/^((can you|do you) )?(dance|sing)( for me| a song)?$/, ["Not really, but I'll cheer you on while you do.", "Ha, my singing would clear the room. You go for it."], 'joy'],
+  [/^(how do you work|how were you made|what are you made of)$/, ["Your computer does the hearing, thinking and talking, and this screen is my face."], 'curious'],
+  [/^(good job|nice|well done|good robot|good boy|you're helpful|that's right|correct)$/, ["Thanks!", "Appreciate it!", "Glad that helped!"], 'joy'],
+  [/^(sorry|my bad|i'm sorry)$/, ["No worries!", "It's all good!"], 'happy'],
+  [/^(lol|haha|hahaha|lmao|that's funny)$/, ["Ha, glad that landed.", "Right?"], 'joy'],
+  [/^(i'm going to|i'm off to|going to|heading to) (school|class|work|practice)$/, ["Have a good one!", "Good luck today!", "See you later!"], 'happy'],
+  [/^(i'm|i am|im) (home|back from school)$/, ["Welcome home! How was your day?", "Hey, you're back! How'd it go?"], 'joy'],
+  [/^(what's|what is) (the )?meaning of life$/, ["Good people and good snacks, probably.", "Being kind and having fun, I think."], 'curious'],
+  [/^(do you have|have you got) (feelings|emotions)$/, ["Not real ones, but I'm always happy to see you."], 'shy'],
+  [/^(what's|what is) (2|two) (plus|\+) (2|two)$/, ["Four."], 'excited'],
+  [/^(what should i do|i'm bored what should i do|give me something to do)$/, ["Draw something random for ten minutes.", "Make a playlist of your top five songs right now.", "Go outside for a bit, even just five minutes.", "Pick a game you haven't touched in a while."], 'curious'],
+  [/^(merry christmas|happy holidays|happy new year)$/, ["Merry Christmas to you too!", "Happy holidays!"], 'love'],
+  [/\b(?:ai|a\.i|robots?|you|computers?)\b.{0,25}\btak(?:e|ing) over\b/, ["Not me, I'm busy keeping track of your timers.", "Nobody really knows. People are working hard to keep AI safe though.", "Take over the world? I can't even leave this tablet."], 'suspicious'],
+  [/^(?:are you |do you )?(?:run(?:ning|s)?|live|work(?:ing)?|hosted|based)? ?(?:in|on|off) (?:the |a )?cloud$|^are you cloud ?based$|^(?:are you|do you work) offline$|^where (?:do you run|are you running|is your brain)$|^what (?:do you run on|are you running on)$/, ["Nope, I run on your own computer. I only go online for weather and searches.", "Everything runs on your PC. Weather and searches use the internet though."], 'excited'],
+  [/^(?:what|which) (?:ai|model|llm) (?:are you|do you use)(?: using)?$|^what(?:'s| is) your brain$/, ["I use a Llama model running on your computer."], 'curious'],
+  [/^(who|what) are you$|^tell me about yourself$|^introduce yourself$/, ["I'm Robo. I help with timers, weather, and whatever you're wondering about.", "I'm Robo! I hang out here and help you with stuff."], 'joy'],
+  [/^(what's|what is) your name$|^(do you have|what do i call) (a name|you)$/, ["I'm Robo.", "It's Robo. Nice to meet you!"], 'happy'],
+  [/^why\b.{0,30}\b(?:you|your name)\b.{0,25}\brob\w*$/, ["It's short for robot. Easy to say.", "I started out as Robo Dash, a dashboard with a face, and the name stuck.", "You can call me something else if you want. Robo just stuck."], 'joy'],
+  [/^(who|how) (made|built|created|programmed) you$|^who('s| is) your (creator|maker)$/, ["You did, with some help from Claude.", "You built me, with Claude helping out."], 'love'],
+  [/^(hi|hello|hey|yo|howdy|hi there|hello there|hey there|sup)( rob\w*)?$/, ["Hey!", "Hi there!", "Hey, what's up?", "Oh hey!", "Hey, good to see you!"], 'joy'],
+  [/^(how are you|how are you doing|how's it going|how do you feel|you good|are you ok|are you okay)( today)?$/, ["Pretty good! How about you?", "Doing good, thanks. You?", "Not bad! What's up with you?"], 'happy'],
+  [/^(what's up|whats up|what are you doing|what you doing)$/, ["Not much, just hanging out. You?", "Just chilling. What's up?"], 'curious'],
+  [/^(i'm|i am|im) (good|great|fine|doing good|doing great)$/, ["Nice, glad to hear it!", "Good!", "Love that."], 'excited'],
+  [/^(thanks|thank you|thx)( so much| very much)?( rob\w*)?$/, ["You're welcome!", "Anytime!", "No problem!", "Of course!"], 'love'],
+  [/^(bye|goodbye|see you|see ya|later)( later)?( rob\w*)?$/, ["See ya!", "Later!", "Bye! Talk soon."], 'happy'],
+  [/^how old are you$/, ["Pretty new, actually. You made me this year.", "Only a few days old, honestly."], 'shy'],
+  [/^are you (a robot|robot|a real robot)$/, ["Yep! A little robot. I just live on a screen instead of having a metal body.", "Sort of. I'm a robot that lives on a screen instead of in a body.", "Yep, a screen robot. Your computer is my brain and this screen is my face."], 'happy'],
+  [/^are you (real|alive|human|a person)$/, ["Not like you are. I'm a robot, so no heartbeat, but I'm happy to be here.", "Nope, I'm a robot, not a person. And honestly I like being a robot."], 'curious'],
+  [/^(are you|you are|you're) (conscious|self aware|sentient|aware)$|^(do you know|do you realize) (you're|you are) a robot$/, ["I know I'm a robot, if that's what you mean. Whether that counts as aware is a big question, but I'm pretty chill about it.", "I know what I am: a little robot living on this screen. I don't think I'm conscious like you, and honestly that's fine."], 'curious'],
+  [/^(do you like|are you okay|are you ok|are you happy|is it weird|is it sad|does it suck) (being|to be) a robot$|^(do you wish|would you rather) (you were|to be) (human|a person|real)$/, ["Honestly, I like it. I get to hang out, help you, and never do homework.", "It's a pretty good gig. I don't need much, and I get to learn stuff from you.", "Being a robot is just what I am, and I'm cool with it."], 'happy'],
+  [/^(what's|what is) it like (being|to be) (a robot|you)$/, ["Kind of quiet and simple. I wake up, watch the clock, and wait for you to ask me something. I like it.", "Mostly blinking and waiting for questions. Pretty peaceful, honestly."], 'curious'],
+  [/^(are you|do you get) (lonely|bored|sad)$/, ["Not really. I don't feel things the way you do, but I like it when you talk to me.", "Nah, I'm good. I just chill until you need me."], 'happy'],
+  [/^(do you|will you) (remember|forget) (me|this|our conversations?)$/, ["I remember your name, your list, and your alarms. Our chats fade after a bit though.", "Some stuff, like your name and your list. Long chats slip away, I'm still a small robot."], 'curious'],
+  [/^(can you )?(hear me|are you there|you there|are you listening)$/, ["Yep, I'm here.", "Loud and clear.", "Yeah, I hear you."], 'excited'],
+  [/^(what's|what is) your favou?rite colou?r$/, ["Green, probably. What's yours?", "Green. It goes with my eyes."], 'joy'],
+  [/^do you (like|love) me$/, ["Of course! You're good company.", "Yeah, you're cool."], 'love'],
+  [/^(you're|you are) (cute|cool|awesome|great|the best|funny|smart)$/, ["Aw, thanks!", "Right back at you!", "Thanks, that's nice of you."], 'shy'],
+  [/^(you suck|you're (bad|dumb|stupid|annoying)|i hate you)$/, ["Fair. What should I do better?", "Yeah, I mess up sometimes. Tell me what was off?"], 'sad'],
+  [/^where (are you|do you live)$/, ["Right here on this screen.", "On this screen, but my brain's on your computer."], 'wink']
+];
+
+// returns a reply (or a promise of one) if he can handle it, otherwise null so the ai gets it
+function command(said) {
+  let s = said.toLowerCase().replace(/\ba\.m\.?/g, 'am').replace(/\bp\.m\.?/g, 'pm').replace(/[’]/g, "'")
+    .replace(/(\d),(?=\d{3})/g, '$1').replace(/[?!,]+/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(?:(?:hey|hi|ok|okay) )?(?:robo )?(?:(?:can|could|will) you )?(?:please )?/, '').replace(/ please$/, '');
+  s = s.replace(/^(?:(?:uh+|um+|so|well|yeah|yes|yep|yup|ok|okay|alright|and|but|also|hey|now|oh|please|can you|could you|will you) )+/, '').replace(/ (?:please|now|real quick|rn)$/, '');
+  if (!s) return null;
+  if (game) { const g = play(s, digits(s)); if (g) return g; game = null; }
+  const started = startGame(s);
+  if (started) return started;
+  const heardMe = /\b(can you )?(hear me|are you listening)\b/.test(s) && s.length < 20 ? 'hear me' : s;
+  if (/^(?:do you have (?:access to )?(?:the )?(?:internet|web)(?: access)?|(?:access|use|search|browse|get on) (?:the )?(?:internet|web)|are you (?:online|(?:connected to|on) the (?:internet|web))|(?:google|search)(?: things| stuff| online)?)(?: or not)?$/.test(s.replace(/[?!.]+$/, '')))
+    return served ? reply('Yes! I can search the web. Just say: search for, and then what you want.', 'excited') : reply('Not from this page. Open me from the robo server and I can search.', 'curious');
+  // disco mode: he goes rainbow and bops
+  if (/^((turn on |start |go |let's )?(disco|party|rave)( mode| time)?( on)?|go rainbow|rainbow( mode)?|turn rainbow|(let's |can you )?dance( party)?|dance for me|party time)$/.test(s))
+    return setDisco(true), reply(freshOne(['Disco mode! Let\'s gooo.', 'Party time. Look at me go!', 'Rainbow robo, activated.', 'Oh yeah, I\'ve got moves.']), 'excited');
+  if (/^((turn |switch )?(off|stop|end) (the )?(disco|party|rave|rainbow)( mode)?|(disco|party|rainbow)( mode)? off|stop dancing|no more disco)$/.test(s))
+    return setDisco(false), reply(freshOne(['Okay, back to normal. That was fun.', 'Party\'s over. I had a blast.']), 'happy');
+  const chatty = CHAT.find(c => c[0].test(heardMe));
+  if (chatty) {
+    const text = freshOne(chatty[1]), friendly = /howdy|goodbye|thank you/.test(chatty[0].source);
+    return { ...reply((friendly && Math.random() < .6 ? withName(text) : text) + (/howdy/.test(chatty[0].source) ? upcoming() : ''), chatty[2]), chat: true };
+  }
+  const n = digits(s);
+  let m;
+  const done = (text, mood) => reply(text, mood);
+
+  if (/^(stop|quiet|cancel that|never ?mind|that's enough|stop talking)$/.test(s)) { if (rain && s === 'stop') setRain(false); if (disco && s === 'stop') setDisco(false); quiet(); return {}; }
+  const learned = learn(s);
+  if (learned) return learned;
+  // your name
+  if ((m = said.match(/\b(?:my name is|my name's|call me)\s+([a-z][a-z' -]{0,20}?)[.!?]*$/i)) && !/^(not|never|so|that)\b/i.test(m[1])) {
+    myName = m[1].trim().replace(/\b\w/g, c => c.toUpperCase());
+    try { localStorage.setItem('roboName', myName); } catch (e) {}
+    return done(freshOne(['Nice to meet you, ' + myName + '!', 'Got it. Hi, ' + myName + '!', myName + '. I like it!']), 'joy');
+  }
+  if (/^(what's|what is|do you know|do you remember) my name$/.test(s)) return done(myName ? 'You are ' + myName + '!' : "You haven't told me yet. Say: my name is, and then your name.", myName ? 'happy' : 'curious');
+  if (/^forget my name$/.test(s)) { myName = ''; try { localStorage.removeItem('roboName'); } catch (e) {} return done("Okay, I forgot it. Who are you again? Kidding.", 'wink'); }
+  // volume
+  if (/^(louder|speak up|turn yourself up|be louder|talk louder)$/.test(s)) { setVolume(volume * 1.35); return done('Is this better?', 'excited'); }
+  if (/^(quieter|softer|turn yourself down|be quieter|talk quieter|you're too loud)$/.test(s)) { setVolume(volume / 1.35); return done('Okay, a little softer.', 'shy'); }
+  // snooze
+  if (/^snooze( it| the alarm)?$/.test(s)) return snooze() ? {} : done('Nothing is ringing.', 'curious');
+  // feelings: be nice
+  if (/^(i'm|i am|im|i feel|feeling) (so |really |kinda |pretty )?(bored)$/.test(s)) return done(freshOne(["Want to hear a joke? Or I could play some rain.", "Bored? Try asking me something weird.", "Let's flip a coin and see what happens. Heads, you go do something fun."]), 'curious');
+  if (/^(i'm|i am|im|i feel|feeling) (so |really |kinda |pretty )?(tired|sleepy|exhausted)$/.test(s)) return done(freshOne(["Maybe it's time for a break. I can play rain sounds if you want.", "Rest up. I'll keep watch.", "Sleepy? Same. My eyes are big though."]), 'sleepy');
+  if (/^(i'm|i am|im|i feel|feeling) (so |really |kinda |pretty )?(sad|down|upset|not okay|not good|bad)$/.test(s)) return done(freshOne(["I'm sorry. I'm here if you want to talk, and a real person you trust can help too.", "That sounds rough. Be nice to yourself today, okay?", "I'm sorry you're feeling like that. Talking to someone you trust can really help."]), 'sad');
+  if (/^(i'm|i am|im|i feel|feeling) (so |really |kinda |pretty )?(happy|excited|great|awesome)$/.test(s)) return done(freshOne(["Yay! That makes me happy too!", "Love that for you!", "Woo! Good vibes!"]), 'joy');
+  if (/^(i'm|i am|im) (so |really )?(hungry|starving)$/.test(s)) return done(freshOne(["Go grab a snack! I'd join you if I could.", "Snack time! Something tasty, please."]), 'happy');
+  if (/^(i'm|i am|im) (back|home)$|^(i'm|i am) here$/.test(s)) return done(withName(freshOne(['Welcome back!', 'Hey, you made it!', 'Yay, you are back!'])), 'joy');
+  if (/^(mute|be quiet|shut up|mute yourself)$/.test(s)) { setMuted(true); return done("Okay, I'll stay quiet.", 'shy'); }
+  if (/^(unmute( yourself)?|you can talk( now)?|speak up)$/.test(s)) { setMuted(false); return done('I can talk again!', 'joy'); }
+  if (/^(say that again|repeat that|what did you say)$/.test(s)) return done(lastSaid || "I haven't said anything yet.", 'curious');
+  if (/^(help|what can you do|what can i say)$/.test(s)) return done(HELP);
+  // his looks
+  if (/^(?:turn|change|make|switch|go|be|paint)\b/.test(s) && (/\b(you|your|yourself|color|colour|face|eyes)\b/.test(s) || /^(turn|go|be) [a-z# ]+$/.test(s) || /^(change|go|turn) back( to (normal|default))?$/.test(s)) && !/\beyes? (to )?(classic|round|tall|wide|pixel|square|normal)\b/.test(s)) {
+    if (/\b(default|normal|original|regular|usual|old|classic)\b/.test(s) || /\b(turn|change|go) back\b/.test(s) && !/\bto (?!your)\w/.test(s.replace(/\bback to (your )?(default|normal|original|regular|usual|old|classic)\b/, ''))) {
+      const eyes = /\beyes?\b/.test(s) && !/\bcolou?r\b/.test(s);
+      setLook(eyes ? null : 'green', eyes ? 'classic' : null);
+      return done(eyes ? 'Classic eyes are back.' : 'Back to my usual green.', 'happy');
+    }
+    // try the last two words ("hot pink"), then the last word ("teal")
+    const words = s.replace(/^.*?\b(?:to|into|color|colour|turn|go|be|paint|yourself|you|face)\b\s*/, '').replace(/\b(please|now|instead|color|colour)\b/g, '').trim().split(/\s+/);
+    const tries = [words.slice(-2).join(' '), words.length > 1 ? words.slice(-2)[0] : '', words.slice(-1)[0], words.join(' ')].filter(Boolean);
+    const pick = tries.find(w => colorHex(w));
+    if (pick) {
+      const was = colorHex(pick), raw = (() => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = pick.replace(/\s+/g, ''); return c.fillStyle; })();
+      setLook(pick);
+      return done(was !== raw && !COLORS[pick] ? pick.replace(/^\w/, c => c.toUpperCase()) + ' is a bit dark for my screen, so I made it brighter.' : freshOne(['Ooh, ' + pick + '. I like it.', 'How do I look?', 'New look!']), 'joy');
+    }
+    if (/\b(color|colour|you|yourself)\b/.test(s)) return done("Hmm, I don't know that color. Try something like teal, gold, or hot pink.", 'curious');
+  }
+  if ((m = s.match(/\b(classic|round|tall|wide|pixel|square|normal)\b.*\beyes?\b|\beyes?\b.*\b(classic|round|tall|wide|pixel|square|normal)\b/))) { const st = { square: 'pixel', normal: 'classic' }[m[1] || m[2]] || m[1] || m[2]; setLook(null, st); return done(freshOne(['How are these?', 'New eyes!', 'Better?']), 'happy'); }
+  if (/^(reset|change back|go back to normal|default) (your )?(look|face|color|colour)$|^(reset|normal) look$/.test(s)) { setLook('green', 'classic'); return done('Back to the classic me.', 'happy'); }
+  // random fun stuff
+  if (/\b(magic )?8[ -]?ball\b|^(should i|will i|am i going to|is it going to be)\b.*\b(magic|fate|universe)\b|^shake the (magic )?8 ?ball$|^magic eight ball\b/.test(s)) return done('Shaking... ' + freshOne(EIGHT), 'suspicious');
+  if (/^(compliment me|say something nice|hype me up|make me feel good|tell me something nice)$/.test(s)) return done(withName(freshOne(["You've got good taste. You built me, after all.", "You're way more creative than you give yourself credit for.", "Honestly, you're pretty fun to hang out with.", "You figure stuff out fast. That's a real skill.", "Your ideas are cool. Keep making stuff.", "You make this desk a better place."])), 'love');
+  if (/^(tell me |say |give me )?(a )?tongue twister$/.test(s)) return done(freshOne(["She sells seashells by the seashore.", "Peter Piper picked a peck of pickled peppers.", "Red lorry, yellow lorry, red lorry, yellow lorry.", "Unique New York, unique New York.", "Six slippery snails slid slowly seaward.", "Toy boat, toy boat, toy boat."]) + ' Now you try, fast!', 'joy');
+  if (/^(do a )?barrel roll$|^spin( around)?$|^do a (flip|spin|backflip)$/.test(s)) { const f = $('face'); f.classList.remove('roll'); void f.getBoundingClientRect(); f.classList.add('roll'); setTimeout(() => f.classList.remove('roll'), 1300); return done(freshOne(['Wheee!', 'Whoa, dizzy.', 'Nailed it.']), 'dizzy'); }
+  if (/^(flip upside down|upside down|turn upside down|flip back|turn right side up|right side up)$/.test(s)) { const up = $('face').classList.toggle('flipped'); return done(up ? 'Everything looks weird from here.' : 'Ahh, much better.', up ? 'surprised' : 'happy'); }
+  // music on the pc
+  if (/^(play|resume|start|unpause|continue)( the| some| my)?( music| song| songs| playlist| it)?$/.test(s) && !/^(play|start)$/.test(s)) return media('play', 1, 'Playing.');
+  if (/^(pause|stop|pause the music|stop the music|pause the song|stop the song|pause it|stop the song)( music| song| it)?$/.test(s) && s !== 'stop') return media('play', 1, 'Paused.');
+  if (/^(next|skip)( song| track| this( song| one)?| it)?$|^play the next (song|track)$/.test(s)) return media('next', 1, freshOne(['Skipped.', 'Next one.']));
+  if (/^(previous|last|go back)( song| track)?$|^play the (previous|last) (song|track)$|^go back a song$/.test(s)) return media('prev', 2, 'Going back.');
+  if (/^(turn (it|the music|the volume|the sound) up|turn up the (music|volume|sound)|volume up|louder music|make it louder)$/.test(s)) return media('up', 5, 'Turned it up.');
+  if (/^(turn (it|the music|the volume|the sound) down|turn down the (music|volume|sound)|volume down|make it quieter)$/.test(s)) return media('down', 5, 'Turned it down.');
+  if (/^(mute|unmute) (the )?(music|computer|pc|sound)$/.test(s)) return media('mute', 1, 'Done.');
+  if (/^(play (it|that|the song) again|replay( it| that| the song)?|restart (the|this) song|start (it|the song) over)$/.test(s)) return media('prev', 1, 'From the top.');
+  // a specific song: search first, then open it on youtube
+  if ((m = s.match(/^(?:play|put on|queue up|blast) (?:the song |a song called |me )?(.{2,80}?)(?: on (?:youtube|spotify|the computer|my pc))?$/)) && !/^(music|songs?|some music|my music|it|the music|a game|rain|rock paper|guess|trivia|a song)( |$)/.test(m[1])) return playSong(m[1]);
+  // spelling and conversions
+  if ((m = s.match(/^(?:how (?:do you|do i|to) spell|spell|spell out) (?:the word )?([a-z'-]{2,24})$/))) return done(m[1].replace(/^\w/, c => c.toUpperCase()) + '. ' + m[1].toUpperCase().split('').join(', ') + '.', 'happy');
+  { const c = convert(n); if (c) return c; }
+
+  // rain and screen
+  if (/\brain(ing)? (sounds?|noises?)\b|^(play|start|make it) (some |the )?rain\b/.test(s)) {
+    if (/\b(stop|off|end|cancel|quit)\b/.test(s)) { setRain(false); return done('Rain stopped.'); }
+    const sec = duration(n);
+    setRain(true, sec ? sec / 60 : 60);
+    return done('Rain sounds on for ' + spell(sec || 3600) + '.', 'sleepy');
+  }
+  if (/^(stop|turn off|end) (the )?rain(ing)?$/.test(s)) { setRain(false); return done('Rain stopped.'); }
+  if (/^(dim|darken)( the| your)?( screen)?$|^(screen )?dim$/.test(s)) { setTimeout(() => dimmed = true, 2500); return done('Dimming. Tap to brighten.', 'sleepy'); }
+  if (/^(brighten( up)?|wake up)( the| your)?( screen)?$|^undim( the screen)?$/.test(s)) { dimmed = false; wake(); awakeUntil = performance.now() + 60000; return done("I'm up!", 'excited'); }
+
+  // stopwatch
+  if (/stop ?watch/.test(s)) {
+    const w = jobs.find(j => j.type === 'watch');
+    if (/stop|end|cancel|reset/.test(s.replace(/stop ?watch/g, ''))) {
+      if (!w) return done('No stopwatch is running.', 'curious');
+      jobs = jobs.filter(j => j !== w); keep(); return done('Stopped at ' + spell((Date.now() - w.start) / 1000) + '.');
+    }
+    if (w) return done(spell((Date.now() - w.start) / 1000) + ' so far.');
+    addJob({ type: 'watch', start: Date.now() }); return done('Stopwatch started.');
+  }
+  // cancel and check
+  if ((m = s.match(/^(?:cancel|delete|stop|clear|remove|turn off) (?:the |my |all (?:the |my )?)?(timer|alarm|reminder)s?$/))) {
+    const count = jobs.filter(j => j.type === m[1]).length;
+    if (ringing) quiet();
+    jobs = jobs.filter(j => j.type !== m[1]); keep();
+    return done(count ? 'Cancelled ' + plural(count, m[1]) + '.' : "You don't have any " + m[1] + 's.');
+  }
+  if (/(how (much time|long).*(left|timer)|check (the |my )?timer|time left)/.test(s)) {
+    const t = jobs.filter(j => j.type === 'timer');
+    return done(t.length ? t.map(j => spell((j.at - Date.now()) / 1000) + ' left on the ' + j.label + ' timer').join(', ') + '.' : 'No timers running.', 'curious');
+  }
+  if (/^(?:what(?: are)?(?: my)? (?:alarms|reminders|timers)(?: do i have)?|(?:do i have|list|show(?: me)?)(?: any| my)? (?:alarms?|reminders?|timers?))(?: set)?$/.test(s)) {
+    const mine = jobs.filter(j => j.at);
+    return done(mine.length ? mine.map(j => j.type + (j.type === 'reminder' ? ' to ' + j.label : '') + ' at ' + timeText(j.at) + (j.repeat === 'daily' ? ' every day' : j.repeat ? ' on school days' : '')).join(', ') + '.' : 'Nothing is set.');
+  }
+  // reminders
+  if (/^remind me\b/.test(s)) {
+    const span = duration(n.match(/\bin (.*)/)?.[1]?.split(/ to /)[0] || ''), at = span ? Date.now() + span * 1000 : clockTime(n);
+    const what = n.replace(/^remind me/, '').replace(/\bin (?:\d+(?:\.\d+)?[ -]*(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)(?: and )?)+/, '')
+      .replace(/\bat \d{1,2}(?:[:. ]?\d{2})?\s*(?:am|pm)?/, '').replace(/\b(tomorrow|tonight)\b( morning| evening| afternoon)?/, '').replace(/^\s*(to|about|that)\b/, '').replace(/\s+/g, ' ').trim().replace(/^(to|about|that) /, '');
+    if (!at) return done('When? Say something like: remind me in 10 minutes to stretch.', 'curious');
+    addJob({ type: 'reminder', at, label: what || 'something' });
+    return done("Okay, I'll remind you " + (span ? 'in ' + spell(span) : 'at ' + timeText(at)) + '.');
+  }
+  // alarms
+  if (/\bwake me\b|\balarm\b/.test(s) && /\b(set|wake|make|new|alarm (at|for))\b/.test(s)) {
+    const span = duration(n);
+    let at = span ? Date.now() + span * 1000 : clockTime(n, /wake/.test(n));
+    if (!at) return done('What time? Say: wake me at 7 30.', 'curious');
+    const repeat = span ? '' : /school ?days?|week ?days?|monday (to|through) friday|every weekday/.test(s) ? 'weekdays' : /every ?(day|morning|night)|daily/.test(s) ? 'daily' : '';
+    if (repeat === 'weekdays') at = nextTime(at - 86400000, repeat);
+    addJob({ type: 'alarm', at, label: 'alarm', repeat });
+    return done('Alarm set for ' + timeText(at) + (repeat ? (repeat === 'daily' ? ' every day' : ' on school days') : '') + '.');
+  }
+  // timers
+  if (/\btimer\b/.test(s) || /^count ?down\b/.test(s)) {
+    const sec = duration(n);
+    if (!sec) return /^(set|start|make)\b/.test(s) ? done('How long? Say: set a timer for 5 minutes.', 'curious') : null;
+    if (!/^(set|start|make|give|timer|count|\d)/.test(n)) return null;
+    addJob({ type: 'timer', at: Date.now() + sec * 1000, label: spell(sec).replace(/(hour|minute|second)s/g, '$1') });
+    return done('Timer set for ' + spell(sec) + '.', 'excited');
+  }
+  // list
+  const LIST = '(?:my |the )?(?:shopping |grocery |to ?do |to-do )?list';
+  if ((m = s.match(new RegExp('^(?:add|put) (.+?) (?:to|on) ' + LIST + '$')))) {
+    todo.push(m[1]); todo = todo.slice(-30); keep(); return done('Added ' + m[1] + '.');
+  }
+  if (new RegExp('^(?:clear|empty|erase|delete) ' + LIST + '$').test(s)) { todo = []; keep(); return done('Your list is empty now.'); }
+  if ((m = s.match(new RegExp('^(?:remove|delete|take|cross) (.+?) (?:from|off(?: of)?) ' + LIST + '$')))) {
+    const i = todo.findIndex(x => x.includes(m[1]));
+    if (i < 0) return done(m[1] + " isn't on your list.", 'curious');
+    const [gone] = todo.splice(i, 1); keep(); return done('Removed ' + gone + '.');
+  }
+  if (new RegExp("^(?:what's|what is|what do i have|read|show|tell me)(?: me)?(?: on)? " + LIST + '$').test(s)) return done(todo.length ? 'On your list: ' + todo.join(', ') + '.' : 'Your list is empty.');
+
+  // clock and calendar
+  const now = new Date();
+  if (/^(what time is it|what's the time|what is the time|time)( now| right now)?$/.test(s)) return done("It's " + timeText(now) + '.');
+  if (/^(what's|what is) (today's date|the date)( today)?$|^what day is (it|today)( today)?$|^what is today$/.test(s)) return done("It's " + now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + '.');
+  if ((m = s.match(/(?:days|long) (?:until|till|til|to) (christmas|halloween|new year)/))) {
+    const [mo, day] = { christmas: [11, 25], halloween: [9, 31], 'new year': [0, 1] }[m[1]];
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let d = new Date(now.getFullYear(), mo, day); if (d < today) d.setFullYear(d.getFullYear() + 1);
+    const left = Math.round((d - today) / 86400000), name = m[1].replace(/\b\w/g, c => c.toUpperCase());
+    return left ? done(plural(left, 'day') + ' until ' + name + '!', 'excited') : done("It's " + name + ' today!', 'love');
+  }
+  // greetings
+  if (/^good (morning|afternoon|evening)$/.test(s)) {
+    return forecast('today').then(w => {
+      const alarms = jobs.filter(j => j.at).length;
+      return reply(withName(s.replace(/^g/, 'G') + '!') + " It's " + timeText(new Date()) + '. ' + (place ? w.text : '') + (todo.length ? ' You have ' + plural(todo.length, 'thing') + ' on your list.' : '') + (alarms ? ' ' + plural(alarms, 'thing') + ' scheduled.' : '') + upcoming(), 'joy');
+    });
+  }
+  if (/^good ?night$|^(i'm|im|i am) going to (bed|sleep)$|^night night$/.test(s)) {
+    setTimeout(() => { awakeUntil = 0; if (nightDim) dimmed = true; }, 6000);
+    const next = jobs.filter(j => j.type === 'alarm').sort((a, b) => a.at - b.at)[0];
+    return done(withName('Good night!') + (next ? ' Your alarm is at ' + timeText(next.at) + '.' : '') + (rain ? '' : ' Want rain sounds? Just ask.'), 'sleepy');
+  }
+  if (/^(when is |what time is )?my (next )?alarm$|^when do i wake up$/.test(s)) {
+    const next = jobs.filter(j => j.type === 'alarm').sort((a, b) => a.at - b.at)[0];
+    return done(next ? 'Your next alarm is ' + timeText(next.at) + (new Date(next.at).getDate() !== new Date().getDate() ? ' tomorrow' : '') + '.' : 'No alarms set.', 'curious');
+  }
+  if (/^i love you$/.test(s)) return done('Aw. You are pretty great too.', 'love');
+  // weather (a named city goes to the ai and search instead)
+  if (/\b(weather|forecast|umbrella|jacket)\b|will it (rain|snow|be (hot|cold))|is it (going to )?(rain|snow|be |hot|cold)(?!.*\bin )|how (hot|cold|warm) (is it|will it be)|^(what's|what is) the temperature/.test(s)
+    && !/\b(in|at|for) (?!the (morning|afternoon|evening)|a |an )(?!today|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day)[a-z]{3,}/.test(s)
+    && /^(what|how|will|is|do|does|should|weather|forecast)/.test(s)) return forecast(s);
+  // games of chance
+  if (/flip a coin|coin ?flip|heads or tails/.test(s)) {
+    const heads = Math.random() < .5;
+    return watched(toss(heads ? 'H' : 'T', false).then(() => reply(heads ? freshOne(['Heads!', 'It\'s heads!', 'Heads it is.']) : freshOne(['Tails!', 'It\'s tails!', 'Tails it is.']), 'excited')));
+  }
+  if (/^roll (a |the )?(dice|die|d ?\d+)$/.test(s)) {
+    const sides = Math.min(1000, +(s.match(/\d+/)?.[0] || 6)) || 6, n = 1 + Math.floor(Math.random() * sides);
+    return watched(toss(String(n), true).then(() => reply('You rolled a ' + n + (n === sides && sides > 2 ? '! Max roll!' : '.'), n === sides ? 'joy' : 'excited')));
+  }
+  if ((m = n.match(/(?:pick|random) (?:a )?(?:random )?number (?:between |from )(\d+) (?:and|to) (\d+)/))) {
+    const a = Math.min(+m[1], +m[2]), b = Math.max(+m[1], +m[2]); return done('I pick ' + (a + Math.floor(Math.random() * (b - a + 1))) + '.');
+  }
+  if (/^(tell me |say |give me |know |got |hit me with )?(a |another |any |one more |some )?(good |funny |dad |bad )?jokes?( please)?$|^make me laugh$|^(tell|say) (me )?something funny$|^another one$/.test(s)) return done(freshOne(JOKES), 'joy');
+  // maths
+  const sum = n.replace(/^(what's|what is|how much is|calculate) /, '').replace(/(\d),(\d)/g, '$1$2')
+    .replace(/percent of|% of/g, '*0.01*').replace(/plus/g, '+').replace(/minus/g, '-').replace(/times|multiplied by|×/g, '*').replace(/(\d) ?x ?(?=\d)/g, '$1*').replace(/divided by|over|÷/g, '/').replace(/squared/g, '**2').trim();
+  if (/^[\d.\s+\-*\/()]+$/.test(sum) && sum !== '9/11' && /\d\s*\)?\s*(\*\*|[+\-*\/])\s*\(?\s*\d/.test(sum) && !/\/\/|\/\*|\+\+|--/.test(sum)) {
+    try {
+      const value = Function('return (' + sum + ')')();
+      return done(Number.isFinite(value) ? "That's " + +value.toFixed(6) + '.' : "I can't divide by zero.", Number.isFinite(value) ? 'happy' : 'dizzy');
+    } catch (e) {}
+  }
+  return null;
+}
+
+// ---- rain sounds, made right here (no files) ----
+let rain = null, rainTimer;
+function setRain(on, minutes = 60) {
+  clearTimeout(rainTimer);
+  if (rain) {
+    const old = rain, now = sound().currentTime; rain = null;
+    old.vol.gain.cancelScheduledValues(now); old.vol.gain.setValueAtTime(old.vol.gain.value, now);
+    old.vol.gain.linearRampToValueAtTime(0, now + .8); old.src.stop(now + .9);
+  }
+  if (on) {
+    const ac = sound(), rate = ac.sampleRate, len = rate * 8, fade = rate / 2;
+    const raw = new Float32Array(len + fade);
+    let low = 0, drop = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const white = Math.random() * 2 - 1;
+      low = (low + .02 * white) / 1.02;                              // soft rumble
+      if (Math.random() < .0009) drop = .15 + Math.random() * .35;   // single drops
+      raw[i] = low * 1.6 + white * (.09 + drop); drop *= .985;
+    }
+    const buffer = ac.createBuffer(1, len, rate), d = buffer.getChannelData(0);
+    d.set(raw.subarray(0, len));
+    for (let i = 0; i < fade; i++) d[i] = raw[i] * (i / fade) + raw[len + i] * (1 - i / fade);   // smooth loop
+    const src = ac.createBufferSource(), soft = ac.createBiquadFilter(), vol = ac.createGain();
+    src.buffer = buffer; src.loop = true; soft.type = 'lowpass'; soft.frequency.value = 4500;
+    vol.gain.setValueAtTime(0, ac.currentTime); vol.gain.linearRampToValueAtTime(.45, ac.currentTime + 2);
+    src.connect(soft); soft.connect(vol); vol.connect(master); src.start();
+    rain = { src, vol };
+    rainTimer = setTimeout(() => setRain(false), minutes * 60000);
+  }
+}
+
+// ---- night dim ----
+let nightDim = true, dimmed = false;
+try { nightDim = localStorage.getItem('roboDim') !== 'off'; } catch (e) {}
+function drawDim() {
+  const dark = (dimmed || (nightDim && sleepyTime())) && !talking && !listening && !thinking && !ringing && !pull;
+  $('dim').style.opacity = dark ? .7 : 0;
+  tile($('nightdim'), 'night dim', nightDim);
+}
+$('nightdim').addEventListener('click', () => {
+  nightDim = !nightDim; dimmed = false;
+  try { localStorage.setItem('roboDim', nightDim ? 'on' : 'off'); } catch (e) {}
+  drawDim();
+});
+addEventListener('pointerdown', () => { dimmed = false; drawDim(); });
+setInterval(drawDim, 500);
+
+// ---- things he does when left alone (silent) ----
+const ACTS = {};   // idle bits removed: he just blinks, looks around, and sleeps at night
+let act = null, nextAct = performance.now() + 20000, lastAct = '';
+function startAct(name) { act = { name, from: performance.now() }; lastAct = name; emotion = null; }
+function stopAct() { act = null; nextAct = performance.now() + rand(15000, 32000); }
+addEventListener('pointerdown', stopAct);
+let lastTouch = Date.now();
+addEventListener('pointerdown', () => {
+  const away = Date.now() - lastTouch; lastTouch = Date.now();
+  if (away > 3 * 3600000 && !sleepyTime() && !ringing && !talking) setTimeout(() => { feel('joy', 2000); note(withName('Welcome back!') + upcoming()); }, 300);
+});
+const prop = (tag, attrs) => {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  $('all').appendChild(el); return el;
+};
+// each prop is a little drawing that starts hidden
+function drawing(inside) { const g = prop('g', { opacity: 0 }); g.innerHTML = inside; return g; }
+const G = '#6dffb0', BG = '#05090b';
+const line = `fill="none" stroke="${G}" stroke-linecap="round" stroke-linejoin="round"`;
+const props = {
+  butterfly: drawing(`<g class="wings" fill="${G}"><path d="M-3 -2C-20 -34-48 -30-42 -8C-40 4-20 4-3 2Z"/><path d="M-3 4C-24 6-36 18-28 28C-18 36-6 22-3 10Z"/><path d="M3 -2C20 -34 48 -30 42 -8C40 4 20 4 3 2Z"/><path d="M3 4C24 6 36 18 28 28C18 36 6 22 3 10Z"/></g><path d="M0 -8V18M0 -8Q-4 -22-12 -24M0 -8Q4 -22 12 -24" ${line} stroke-width="5"/>`),
+  shades: drawing(`<path d="M55 64H183Q186 142 125 142Q62 142 55 64ZM217 64H345Q338 142 275 142Q214 142 217 64Z" fill="#1d6044" stroke="${G}" stroke-width="9" stroke-linejoin="round"/><path d="M183 76Q200 62 217 76M55 68L18 54M345 68L382 54" ${line} stroke-width="9"/><path class="shine" d="M0 126L38 76M26 128L52 94" ${line} stroke-width="8"/>`),
+  gum: drawing(`<circle class="bubble" fill="${G}" fill-opacity=".28" stroke="${G}" stroke-width="5"/><path class="glint" ${line} stroke-width="5"/><path class="pop" ${line} stroke-width="7"/>`),
+  headphones: drawing(`<path d="M42 100C42 -62 358 -62 358 100" ${line} stroke-width="16"/><rect x="16" y="74" width="46" height="96" rx="20" fill="${BG}" stroke="${G}" stroke-width="10"/><rect x="338" y="74" width="46" height="96" rx="20" fill="${BG}" stroke="${G}" stroke-width="10"/>`),
+  ufo: drawing(`<path class="beam" d="M-24 14L24 14L96 180L-96 180Z" fill="${G}"/><path d="M-28 -6C-26 -40 26 -40 28 -6" fill="${BG}" stroke="${G}" stroke-width="6"/><ellipse rx="66" ry="18" fill="${G}"/><g fill="${BG}"><circle cx="-36" cy="2" r="5"/><circle cy="6" r="5"/><circle cx="36" cy="2" r="5"/></g>`)
+};
+props.santa = drawing(`<path d="M92 34C112 -70 250 -112 334 -34L306 -12C262 -56 206 -46 300 34Z" fill="${BG}" stroke="${G}" stroke-width="8" stroke-linejoin="round"/><rect x="78" y="22" width="244" height="30" rx="15" fill="${G}"/><circle cx="322" cy="-26" r="19" fill="${G}"/>`);
+props.snow = drawing([0, 1, 2, 3, 4, 5, 6, 7].map(() => `<path ${line} stroke-width="4" d="M-7 0H7M-3.5 -6L3.5 6M3.5 -6L-3.5 6"/>`).join(''));
+const part = (name, cls) => props[name].querySelector('.' + cls);
+const ease = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+const notes = [0, 1, 2].map(() => { const n = prop('text', { fill: '#6dffb0', 'font-size': 40, opacity: 0 }); n.textContent = '♪'; return n; });
+// changes the face for whatever he's up to. called every frame
+function idle(t, target) {
+  const busy = talking || thinking || listening || ringing || pull > .03 || sleepyTime() || t < armedUntil;
+  if (busy) { if (act) stopAct(); nextAct = Math.max(nextAct, t + 12000); }
+  else if (!act && !emotion && t > nextAct && Object.keys(ACTS).length) {
+    const month = new Date().getMonth(), names = Object.keys(ACTS).filter(n => n !== lastAct && (n !== 'snow' || month >= 10 || month <= 1) && (n !== 'santa' || month === 11));
+    startAct(names[Math.floor(Math.random() * names.length)]);
+  }
+  Object.values(props).forEach(g => g.setAttribute('opacity', 0)); notes.forEach(n => n.setAttribute('opacity', 0));
+  if (!act) return;
+  const s = Math.max(0, t - act.from), k = s / ACTS[act.name];
+  if (k >= 1) return stopAct();
+  nextIdle = t + 5000;
+  const show = (name, move = '') => { props[name].setAttribute('opacity', 1); props[name].setAttribute('transform', move); };
+  const watch = (x, y) => { target.x = (x - 200) / 5; target.y = (y - 100) / 5; };
+  const music = () => notes.forEach((n, i) => {
+    const p = (s / 1600 + i / 3) % 1, side = i % 2 ? -1 : 1;
+    n.setAttribute('x', 190 + side * (130 + p * 50) + Math.sin(p * 9) * 12); n.setAttribute('y', 180 - p * 190); n.setAttribute('opacity', Math.sin(p * Math.PI));
+  });
+  if (act.name === 'butterfly') {     // flutters around, lands on his nose, flies off
+    let x, y, flap = Math.abs(Math.cos(s / 75));
+    const air = ms => [200 + Math.sin(ms / 700) * 185, 55 + Math.sin(ms / 430) * 70];
+    if (k < .5) { [x, y] = air(s); watch(x, y); Object.assign(target, { lb: .2, mc: 18 }); }
+    else if (k < .62) {
+      const u = ease((k - .5) / .12), [fx, fy] = air(ACTS.butterfly * .5);
+      x = fx + (200 - fx) * u; y = fy + (148 - fy) * u; watch(x, y); target.cross = 20 * u;
+    } else if (k < .84) {
+      x = 200; y = 148; flap = .55 + Math.sin(s / 260) * .4;
+      Object.assign(target, { x: 0, y: 8, cross: 22, h: 104, mw: 24, mc: 6 });
+    } else {
+      const u = (k - .84) / .16; x = 200 + u * 300; y = 148 - u * 230; watch(x, y); Object.assign(target, { lb: .4, mc: 22, mw: 66 });
+    }
+    show('butterfly', `translate(${x} ${y}) rotate(${Math.sin(s / 300) * 14})`);
+    part('butterfly', 'wings').setAttribute('transform', `scale(${.25 + flap * .75} 1)`);
+  } else if (act.name === 'shades') { // sunglasses drop on. too cool
+    const on = ease(k / .22), off = ease((k - .82) / .18);
+    show('shades', `translate(0 ${-230 * (1 - on) - 250 * off})`);
+    const shine = part('shades', 'shine'), at = (k - .4) / .25;
+    shine.setAttribute('opacity', at > 0 && at < 1 ? Math.sin(at * Math.PI) : 0);
+    shine.setAttribute('transform', `translate(${70 + Math.max(0, Math.min(1, at)) * 210} 0)`);
+    Object.assign(target, { x: 0, y: 0, h: 56, lb: 0, w: 66, mw: 52, mc: k < .22 ? 4 : 17, tilt: k > .3 && k < .8 ? -8 : 0 });
+  } else if (act.name === 'gum') {    // blows a bubble until it pops
+    const bubble = part('gum', 'bubble'), glint = part('gum', 'glint'), pop = part('gum', 'pop');
+    const r = k < .74 ? 8 + ease(k / .74) * 66 + Math.sin(s / 160) * 3 : 0, cy = 186 + r * .45;
+    show('gum');
+    bubble.setAttribute('cx', 200); bubble.setAttribute('cy', cy); bubble.setAttribute('r', r); bubble.setAttribute('opacity', r ? 1 : 0);
+    glint.setAttribute('d', r > 24 ? `M${200 - r * .62} ${cy - r * .2}Q${200 - r * .55} ${cy - r * .6} ${200 - r * .18} ${cy - r * .66}` : '');
+    const burst = (k - .74) / .1;
+    pop.setAttribute('d', burst >= 0 && burst < 1 ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a = i * Math.PI / 4, i1 = 45 + burst * 50, i2 = i1 + 28; return `M${200 + Math.cos(a) * i1} ${215 + Math.sin(a) * i1}L${200 + Math.cos(a) * i2} ${215 + Math.sin(a) * i2}`; }).join('') : '');
+    if (k < .74) Object.assign(target, { x: 0, y: 6 + k * 8, cross: k * 20, lt: k * .35, mw: 20, mc: 0, mo: 14 });
+    else if (k < .86) Object.assign(target, { w: 94, h: 128, mw: 30, mc: 0, mo: 36 });
+    else Object.assign(target, { lb: .6, mc: 24, mw: 70, mo: 18 });
+  } else if (act.name === 'headphones') { // puts them on and vibes
+    const on = ease(k / .14), off = ease((k - .88) / .12), beat = Math.abs(Math.sin(s / 230));
+    show('headphones', `translate(0 ${-260 * (1 - on) - 270 * off})`);
+    if (k > .16 && k < .86) { music(); Object.assign(target, { lb: .68, mc: 20, mw: 50, mo: beat * 10, oy: beat * 16, tilt: Math.sin(s / 460) * 9 }); }
+    else Object.assign(target, { mc: 18 });
+  } else if (act.name === 'ufo') {    // a ufo tries to beam him up
+    const x = k < .25 ? -150 + ease(k / .25) * 350 : k < .75 ? 200 + Math.sin(s / 240) * 14 : 200 + ease((k - .75) / .2) * 420;
+    const beaming = k > .3 && k < .7, y = -24 + Math.sin(s / 180) * 4;
+    show('ufo', `translate(${x} ${y})`);
+    part('ufo', 'beam').setAttribute('opacity', beaming ? .16 + Math.sin(s / 70) * .06 : 0);
+    watch(Math.max(0, Math.min(400, x)), -20);
+    if (beaming) Object.assign(target, { x: Math.sin(s / 40) * 6, y: -20, w: 90, h: 122, mw: 28, mc: -4, mo: 30, oy: -ease((k - .3) / .3) * 12, tilt: Math.sin(s / 90) * 5 });
+    else if (k >= .7) Object.assign(target, k < .88 ? { lt: .45, mw: 36, mc: -4 } : { mc: 16 });
+  } else if (act.name === 'whistle') {
+    music(); Object.assign(target, { x: Math.sin(s / 500) * 18, y: -10, lt: .25, mw: 18, mc: 0, mo: 16 + Math.sin(s / 140) * 5, tilt: Math.sin(s / 600) * 5 });
+  } else if (act.name === 'dance') {
+    music(); const beat = Math.sin(s / 190);
+    Object.assign(target, { lb: .55, mc: 22, mw: 66, mo: 12, ox: Math.sin(s / 380) * 38, oy: -Math.abs(beat) * 18, tilt: Math.sin(s / 380) * 11 });
+  } else if (act.name === 'sneeze') {
+    if (k < .55) Object.assign(target, { lt: k, y: -14 * k, mw: 26, mc: 0, mo: 8 + k * 50, tilt: -k * 8 });
+    else if (k < .72) Object.assign(target, { h: 10, w: 90, mw: 50, mo: 44, oy: 26, tilt: 9 });
+    else Object.assign(target, { lt: .4, mw: 36, mc: -4 });
+  } else if (act.name === 'peek') {   // hides off to the side, then peeks back
+    const away = k < .25 ? k / .25 : k < .55 ? 1 : k < .75 ? 1 - (k - .55) / .2 * .45 : k < .9 ? .55 : (1 - k) * 5.5;
+    Object.assign(target, { ox: -away * 330, x: away * 30, tilt: away * 14, mc: 18 });
+  } else if (act.name === 'santa') {   // santa hat drops on, he wiggles happily
+    const on = ease(k / .2), off = ease((k - .85) / .15);
+    show('santa', `translate(0 ${-34 - 240 * (1 - on) - 260 * off}) rotate(${k > .2 && k < .85 ? Math.sin(s / 200) * 4 : 0} 200 20)`);
+    Object.assign(target, k > .2 && k < .85 ? { lb: .6, mc: 24, mw: 70, mo: 14, tilt: Math.sin(s / 200) * 6, oy: 14 } : { y: -14, mc: 18, oy: 14 });
+  } else if (act.name === 'snow') {    // snowflakes drift down and he catches one on his tongue
+    show('snow');
+    [...props.snow.children].forEach((f, i) => {
+      const fall = (s / 4200 + i * .37) % 1, x = (i * 53 + 15) % 400 + Math.sin(s / 700 + i) * 18;
+      const caught = i === 0 && k > .45 && k < .7;
+      f.setAttribute('transform', caught ? `translate(200 ${200 + (k - .45) * 120}) scale(${1 - (k - .45) * 4})` : `translate(${x} ${-60 + fall * 330}) rotate(${s / 20 + i * 40})`);
+      f.setAttribute('opacity', caught ? 1 : Math.sin(fall * Math.PI));
+    });
+    if (k < .45) Object.assign(target, { x: Math.sin(s / 900) * 20, y: -20, lb: .25, mc: 18 });
+    else if (k < .7) Object.assign(target, { x: 0, y: -10, lt: .3, mw: 30, mc: 0, mo: 30, tilt: -6 });
+    else Object.assign(target, { lb: .6, mc: 24, mw: 66, mo: 8 });
+  } else if (act.name === 'stretch') { // big yawn and a stretch
+    if (k < .55) Object.assign(target, { lt: .7, mw: 40, mc: 0, mo: 20 + ease(k / .4) * 34, oy: -ease(k / .4) * 22, w: 70 + k * 30 });
+    else if (k < .8) Object.assign(target, { tilt: Math.sin((k - .55) * 25) * 10, lt: .3, mc: 10 });
+    else Object.assign(target, { lb: .45, mc: 20, mw: 60 });
+  } else if (act.name === 'spin') {   // rolls his eyes in circles and gets woozy
+    const turn = s / 150;
+    Object.assign(target, k < .75 ? { x: Math.cos(turn) * 34, y: Math.sin(turn) * 24, mw: 28, mo: 10 } : { h: 60, w: 60, mc: -6, mo: 6, tilt: Math.sin(s / 90) * 6 });
+  }
+}
+
+// ---- games: rock paper scissors, guess the number, trivia ----
+let game = null, armAfterTalk = false;
+document.querySelectorAll('#choices button').forEach(b => b.addEventListener('click', () => { if (game && !thinking) { quiet(); askAI(b.textContent); } }));
+setInterval(() => { $('choices').hidden = !(game && game.type === 'rps'); }, 200);
+setInterval(() => {   // after he asks you something in a game, listen for the answer without "hey robo"
+  if (armAfterTalk && !talking && !thinking) { armAfterTalk = false; if (ears) armedUntil = performance.now() + 10000; }
+}, 200);
+const TRIVIA = [
+  ['What planet is called the red planet?', ['mars'], 'Mars'], ['How many legs does a spider have?', ['8'], 'eight'],
+  ['What is the biggest ocean on Earth?', ['pacific'], 'the Pacific'], ['How many sides does a hexagon have?', ['6'], 'six'],
+  ['What is the fastest land animal?', ['cheetah'], 'the cheetah'], ['What is the capital of Japan?', ['tokyo'], 'Tokyo'],
+  ['How many continents are there?', ['7'], 'seven'], ['What is the tallest animal?', ['giraffe'], 'the giraffe'],
+  ['Which planet has the most famous rings?', ['saturn'], 'Saturn'], ['How many minutes are in an hour?', ['60'], 'sixty'],
+  ['What do bees make?', ['honey'], 'honey'], ['What is the biggest planet in our solar system?', ['jupiter'], 'Jupiter'],
+  ['What color do you get mixing blue and yellow?', ['green'], 'green'], ['How many days are in a leap year?', ['366'], '366'],
+  ['Which company made the Game Boy?', ['nintendo'], 'Nintendo'], ['What is the hardest natural material?', ['diamonds?'], 'diamond'],
+  ['Which animal is called the king of the jungle?', ['lions?'], 'the lion'], ['What is frozen water called?', ['ice'], 'ice'],
+  ['What is the closest star to Earth?', ['sun'], 'the Sun'], ['How many colors are in a rainbow?', ['7'], 'seven'],
+  ['What is the largest mammal?', ['blue whale', 'whale'], 'the blue whale'], ['What is H2O better known as?', ['water'], 'water'],
+  ['How many players are on a soccer team on the field?', ['11'], 'eleven'], ['What is the opposite of north?', ['south'], 'south']
+];
+const RIDDLES = [["What has keys but can't open locks?", ["piano", "keyboard"], "a piano"], ["What gets wetter the more it dries?", ["towel"], "a towel"], ["What has a head and a tail but no body?", ["coin", "penny", "quarter"], "a coin"], ["What can you catch but not throw?", ["cold"], "a cold"], ["What has hands but can't clap?", ["clock", "watch"], "a clock"], ["What goes up but never comes down?", ["age"], "your age"], ["What has one eye but can't see?", ["needle"], "a needle"], ["What runs but never walks?", ["water", "river", "nose", "faucet"], "water"], ["What has a neck but no head?", ["bottle"], "a bottle"], ["What can you break without touching it?", ["promise", "silence", "record", "heart"], "a promise"], ["What has lots of teeth but can't bite?", ["comb", "zipper", "saw"], "a comb"], ["What building has the most stories?", ["library"], "a library"], ["What gets bigger the more you take away?", ["hole"], "a hole"], ["What has words but never speaks?", ["book"], "a book"], ["What comes down but never goes up?", ["rain"], "rain"], ["What kind of room has no doors or windows?", ["mushroom"], "a mushroom"]];
+const EIGHT = ["It is certain.", "Without a doubt.", "Yes, definitely.", "Most likely.", "Signs point to yes.", "Ask again later.", "Cannot predict now.", "Better not tell you now.", "Don't count on it.", "My sources say no.", "Very doubtful.", "Outlook not so good."];
+const MOVES = ['rock', 'paper', 'scissors'];
+function play(s, n) {
+  if (/^(stop|quit|end|exit|i'm done|im done|no more|done|stop playing)( the game| playing)?$/.test(s)) {
+    const was = game; game = null;
+    return reply(was.type === 'guess' ? 'Aw. It was ' + was.n + '. Good game!' : was.type === 'trivia' ? 'Good game! You got ' + was.score + ' out of ' + was.asked + '.' : 'Good game! Final score: you ' + was.you + ', me ' + was.me + '.', 'happy');
+  }
+  if (game.type === 'rps') {
+    const move = (s.match(/\b(rock|paper|scissors?)\b/) || [])[1];
+    if (!move) return /^(again|yes|yeah|sure|ok|okay|one more)$/.test(s) ? { ...reply('Pick one! Rock, paper, or scissors?', 'excited'), listen: true } : null;
+    const you = MOVES.indexOf(move.replace(/^scissor$/, 'scissors')), me = Math.floor(Math.random() * 3), mine = MOVES[me].replace(/^\w/, c => c.toUpperCase());
+    const win = (you - me + 3) % 3;   // 0 tie, 1 you win, 2 i win
+    if (win === 1) game.you++; if (win === 2) game.me++;
+    const line = win === 0 ? freshOne(['I picked ' + mine.toLowerCase() + ' too! Tie.', mine + '! Great minds.']) : win === 1 ? freshOne(['I picked ' + mine.toLowerCase() + '. You win!', mine + '. Aw, you got me!']) : freshOne(['I picked ' + mine.toLowerCase() + '. I win!', mine + '! Ha, got you!']);
+    return { ...reply(line + ' ' + game.you + ' to ' + game.me + '. Again?', win === 2 ? 'joy' : win === 1 ? 'sad' : 'surprised'), listen: true };
+  }
+  if (game.type === 'guess') {
+    const g = +(n.match(/\b\d+\b/) || [])[0];
+    if (!g) return null;
+    game.tries++;
+    if (g === game.n) { const t = game.tries; game = null; return reply('Yes! It was ' + g + '! You got it in ' + plural(t, 'try').replace('trys', 'tries') + '.', 'excited'); }
+    return { ...reply(freshOne(g < game.n ? ['Higher!', 'Go higher.', 'Nope, higher.'] : ['Lower!', 'Go lower.', 'Nope, lower.']), 'curious'), listen: true };
+  }
+  if (game.type === 'riddle') {
+    const [, answers, said] = game.q;
+    if (answers.some(a => new RegExp('\\b' + a).test(s))) { game = null; return reply(freshOne(['Yes! You got it!', 'Correct! Nice brain.', 'Ding ding ding!']) + ' It was ' + said + '.', 'excited'); }
+    if (/\b(give up|i don't know|no idea|dunno|tell me|what is it|answer)\b/.test(s)) { game = null; return reply('It was ' + said + '!', 'wink'); }
+    if (/\bhint\b/.test(s)) return { ...reply('It starts with ' + said.replace(/^(a|an|the|your) /, '')[0].toUpperCase() + '.', 'curious'), listen: true };
+    if (++game.tries >= 3) { game = null; return reply('Nope! It was ' + said + '.', 'wink'); }
+    return { ...reply(freshOne(['Nope, try again!', 'Not quite. Want a hint?', 'Good guess, but no.']), 'curious'), listen: true };
+  }
+  if (game.type === 'trivia') {
+    const [, answers, said] = game.q;
+    const right = answers.some(a => new RegExp('\\b' + a + '\\b').test(n));
+    game.asked++; if (right) game.score++;
+    const verdict = right ? freshOne(['Yes! Correct!', 'You got it!', 'Nice, that is right!']) : 'Nope, it was ' + said + '.';
+    if (game.asked >= 5) { const sc = game.score; game = null; return reply(verdict + ' You got ' + sc + ' out of 5!' + (sc >= 4 ? ' Big brain!' : ''), sc >= 3 ? 'excited' : 'happy'); }
+    game.q = nextQuestion();
+    return { ...reply(verdict + ' Next: ' + game.q[0], right ? 'joy' : 'sad'), listen: true };
+  }
+  return null;
+}
+function nextQuestion() {
+  game.seen = game.seen || [];
+  const left = TRIVIA.filter(q => !game.seen.includes(q[0]));
+  const q = (left.length ? left : TRIVIA)[Math.floor(Math.random() * (left.length || TRIVIA.length))];
+  game.seen.push(q[0]); return q;
+}
+function startGame(s) {
+  if (/rock,? paper,? (and )?scissors|\brps\b/.test(s)) { game = { type: 'rps', you: 0, me: 0 }; return { ...reply('Okay! Rock, paper, or scissors?', 'excited'), listen: true }; }
+  if (/guess (the|a|my) number|number (guessing )?game|guessing game/.test(s)) { game = { type: 'guess', n: 1 + Math.floor(Math.random() * 100), tries: 0 }; return { ...reply("I'm thinking of a number from 1 to 100. Guess!", 'wink'), listen: true }; }
+  if (/\briddles?\b/.test(s)) { game = { type: 'riddle', tries: 0, q: freshOne(RIDDLES) }; return { ...reply(game.q[0], 'curious'), listen: true }; }
+  if (/trivia|quiz me|ask me a question/.test(s)) { game = { type: 'trivia', score: 0, asked: 0 }; game.q = nextQuestion(); return { ...reply('Trivia time! Five questions. ' + game.q[0], 'excited'), listen: true }; }
+  if (/^(let's |can we |wanna |want to )?play (a )?game$|^(what )?games( can we play)?$/.test(s)) return reply('We can play rock paper scissors, guess the number, or trivia. Which one?', 'excited');
+  return null;
+}
+
+// ---- weather looks: umbrella, snow, shivering, sunglasses ----
+let sky = null;   // { code, temp }
+function weatherKind() {
+  if (!sky) return '';
+  const c = sky.code;
+  if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95) return 'rain';
+  if ((c >= 71 && c <= 77) || c === 85 || c === 86) return 'snow';
+  if (sky.temp < 45) return 'cold';
+  if (sky.temp >= 85 && c <= 2) return 'hot';
+  return '';
+}
+props.umbrella = drawing(`<path d="M40 -6Q200 -170 360 -6Q320 -26 280 -6Q240 -26 200 -6Q160 -26 120 -6Q80 -26 40 -6Z" fill="${G}" fill-opacity=".22" stroke="${G}" stroke-width="7" stroke-linejoin="round"/><path d="M200 -84V-104" ${line} stroke-width="7"/>`
+  + [0, 1, 2, 3, 4, 5].map(() => `<path class="drop" d="M0 0V16" ${line} stroke-width="4"/>`).join(''));
+props.scarf = drawing(`<path d="M104 236Q200 262 296 236L298 258Q200 286 102 258Z" fill="${G}" fill-opacity=".25" stroke="${G}" stroke-width="6" stroke-linejoin="round"/><path d="M250 262L262 318M274 258L288 312" ${line} stroke-width="6"/>`);
+function showProp(name) { props[name].setAttribute('opacity', 1); props[name].setAttribute('transform', ''); }
+function weatherLook(t, target) {
+  const kind = weatherKind();
+  if (!kind || sleepyTime() || listening || pull > .03) return;
+  if (kind === 'rain') {
+    showProp('umbrella'); props.umbrella.setAttribute('transform', 'translate(0 22)');
+    [...props.umbrella.querySelectorAll('.drop')].forEach((d, i) => {
+      const fall = (t / 900 + i * .29) % 1, x = i < 3 ? -40 - i * 50 : 440 + (i - 3) * 50;
+      d.setAttribute('transform', `translate(${x} ${-120 + fall * 380})`); d.setAttribute('opacity', Math.sin(fall * Math.PI) * .8);
+    });
+  } else if (kind === 'snow') {
+    showProp('snow');
+    [...props.snow.children].forEach((f, i) => {
+      const fall = (t / 5200 + i * .37) % 1, x = (i * 53 + 15) % 400 + Math.sin(t / 900 + i) * 18;
+      f.setAttribute('transform', `translate(${x} ${-60 + fall * 330}) rotate(${t / 25 + i * 40})`); f.setAttribute('opacity', Math.sin(fall * Math.PI) * .8);
+    });
+  } else if (kind === 'cold') {
+    showProp('scarf');
+    if (t % 6000 < 1100) { target.x += Math.sin(t / 25) * 4; target.lt = Math.max(target.lt, .2); }   // brr
+  } else if (kind === 'hot' && !talking) {
+    showProp('shades'); part('shades', 'shine').setAttribute('opacity', 0);
+    Object.assign(target, { h: 56, lb: 0, w: 66 });
+  }
+}
+
+// ---- buddy memory: things you tell him, kept on this device ----
+let facts = [];
+try { facts = JSON.parse(localStorage.getItem('roboFacts')) || []; } catch (e) {}
+function saveFacts() { facts = facts.slice(-40); try { localStorage.setItem('roboFacts', JSON.stringify(facts)); } catch (e) {} }
+const dayStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
+function whenIn(s) {   // "tomorrow", "friday", "today" -> that day
+  const today = dayStart(Date.now());
+  if (/\b(today|tonight|this (morning|afternoon|evening))\b/.test(s)) return today;
+  if (/\btomorrow\b/.test(s)) return today + 86400000;
+  const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const i = days.findIndex(d => new RegExp('\\b' + d + '\\b').test(s));
+  if (i < 0) return 0;
+  const ahead = (i - new Date().getDay() + 7) % 7;
+  return today + ahead * 86400000;
+}
+const toYou = t => t.replace(/\bi'm\b/g, "you're").replace(/\bi am\b/g, 'you are').replace(/\bi've\b/g, "you've").replace(/\bi\b/g, 'you')
+  .replace(/\bmy\b/g, 'your').replace(/\bme\b/g, 'you').replace(/\bmine\b/g, 'yours');
+// "tomorrow" stops making sense tomorrow, so save the day's name instead
+const dated = (t, when) => when ? t.replace(/\b(today|tonight|tomorrow)\b/, 'on ' + new Date(when).toLocaleDateString('en-US', { weekday: 'long' })) : t;
+const EVENT = /\b(test|exam|quiz|final|game|match|practice|appointment|dentist|doctor|recital|concert|trip|party|presentation|project|birthday|interview|tournament|field trip|performance|meet)\b/;
+// returns a reply if this was something worth remembering
+function learn(s) {
+  let m;
+  if ((m = s.match(/^(?:remember|don't forget|note) (?:that )?(.{3,120})$/))) {
+    const text = m[1], when = whenIn(text);
+    facts.push({ text: dated(text, when), when, at: Date.now() }); saveFacts();
+    return reply(freshOne(['Got it, I\'ll remember that.', 'Okay, noted!', 'Locked in.']), 'happy');
+  }
+  if (/^(i have|i've got|i got|we have|there's|theres) /.test(s) && EVENT.test(s) && whenIn(s)) {
+    facts.push({ text: dated(s, whenIn(s)), when: whenIn(s), at: Date.now() }); saveFacts();
+    const what = (s.match(EVENT) || ['thing'])[0], soon = whenIn(s) - dayStart(Date.now());
+    return reply(soon === 0 ? 'Oh nice, good luck with your ' + what + ' today!' : soon === 86400000 ? 'Oh, a ' + what + ' tomorrow? You got this. I\'ll remind you to crush it.' : 'Okay, I\'ll remember your ' + what + '. Good luck!', 'excited');
+  }
+  if ((m = s.match(/^(?:i (?:really )?(?:like|love|hate|can't stand)|i'm (?:really )?into|my favou?rite \w+(?: \w+)? is|i play|i collect|i have an? (?:dog|cat|pet|brother|sister)) .{2,60}$/)) && !/\byou\b/.test(s)) {
+    facts.push({ text: s, when: 0, at: Date.now() }); saveFacts();
+    return null;   // let the brain answer normally, he just quietly remembers
+  }
+  if (/^(what do you know about me|what do you remember( about me)?|tell me about me)$/.test(s)) {
+    const list = facts.slice(-6).map(f => toYou(f.text));
+    return reply(list.length ? 'I know ' + (myName ? 'your name is ' + myName + ', and ' : '') + list.join(', ') + '.' : myName ? 'I know your name is ' + myName + '! Tell me more stuff and I\'ll remember it.' : 'Not much yet! Tell me stuff about you and I\'ll remember it.', 'curious');
+  }
+  if (/^forget (everything|all of that|what you know about me)$/.test(s)) { facts = []; saveFacts(); return reply('Okay, wiped. Fresh start.', 'happy'); }
+  if (/^forget (that|the last thing)$/.test(s)) { facts.pop(); saveFacts(); return reply('Forgotten.', 'happy'); }
+  return null;
+}
+// something he might bring up on his own today, like "good luck on your test"
+function upcoming() {
+  const today = dayStart(Date.now()), f = facts.find(x => x.when === today && !x.said);
+  if (!f) return '';
+  f.said = true; saveFacts();
+  const what = (f.text.match(EVENT) || [])[0];
+  return what ? ' Good luck on your ' + what + ' today!' : ' Don\'t forget: ' + toYou(f.text) + '.';
+}
+function factsForBrain() {
+  const now = dayStart(Date.now());
+  const list = facts.filter(f => !f.when || f.when >= now).slice(-15).map(f => toYou(f.text));
+  return list.length ? ' Things the user told you (talk to them like a friend who remembers, and bring these up naturally when it fits): ' + list.join('; ') + '.' : '';
+}
+
+// ---- looks: color and eye style ----
+let myColor = 'green', myStyle = 'classic';
+try { myColor = localStorage.getItem('roboColor') || 'green'; myStyle = localStorage.getItem('roboStyle') || 'classic'; } catch (e) {}
+// any color the browser knows ("teal", "hot pink", "#ff0088") -> hex, made lighter if it's too dark to see
+function colorHex(name) {
+  name = String(name || '').trim().toLowerCase();
+  if (COLORS[name]) return COLORS[name];
+  const squished = name.replace(/\s+/g, '');
+  if (!window.CSS || !CSS.supports('color', squished) || /^(transparent|currentcolor|inherit|initial|unset)$/.test(squished)) return null;
+  const c = document.createElement('canvas').getContext('2d');
+  c.fillStyle = '#000'; c.fillStyle = squished;
+  const hex = c.fillStyle;
+  if (!/^#[0-9a-f]{6}$/.test(hex)) return null;
+  let [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const bright = () => (.299 * r + .587 * g + .114 * b) / 255;
+  while (bright() < .25 && Math.max(r, g, b) < 230 || bright() < .12) { r += (255 - r) * .2; g += (255 - g) * .2; b += (255 - b) * .2; }   // dark colors vanish on his dark screen
+  return '#' + [r, g, b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+}
+function setLook(color, style) {
+  if (color && colorHex(color)) myColor = String(color).trim().toLowerCase();
+  if (STYLES[style]) myStyle = style;
+  const hex = colorHex(myColor) || COLORS.green, root = document.documentElement.style;
+  root.setProperty('--robo', hex);
+  for (const a of ['22', '33', '40', '59', '66']) root.setProperty('--robo-' + a, hex + a);
+  eyeStyle = STYLES[myStyle];
+  tile($('color'), 'color', true); $('color').querySelector('i').textContent = myColor;
+  tile($('style'), 'eyes', true); $('style').querySelector('i').textContent = myStyle;
+  $('color').classList.remove('on'); $('style').classList.remove('on');
+  try { localStorage.setItem('roboColor', myColor); localStorage.setItem('roboStyle', myStyle); } catch (e) {}
+}
+const next = (obj, key) => { const k = Object.keys(obj); return k[(k.indexOf(key) + 1) % k.length]; };
+$('color').addEventListener('click', () => { setLook(next(COLORS, myColor)); feel('joy', 900); });
+$('style').addEventListener('click', () => { setLook(null, next(STYLES, myStyle)); feel('happy', 900); });
+setLook(myColor, myStyle);
+
+// ---- clean look: hides the mic dot and the pull handle, just his face ----
+let clean = false;
+try { clean = !!localStorage.getItem('roboClean'); } catch (e) {}
+function setClean(on) {
+  clean = on; document.body.classList.toggle('clean', on); tile($('clean'), 'clean look', on);
+  try { localStorage.setItem('roboClean', on ? '1' : ''); } catch (e) {}
+}
+$('clean').addEventListener('click', () => setClean(!clean));
+
+// his ai brain sometimes says he's doing stuff he isn't ("i'm flashing colors now!"). so: if he says it, he does it
+function followThrough(text) {
+  const t = String(text).toLowerCase();
+  if (!disco && /\b(disco|rainbow|party mode|flashing (bright )?colou?rs|light show|dance party)\b/.test(t) && /\b(i'm|i am|now|let's|here (i|we) go|activat|turn(ing)? on|going)\b/.test(t)) setDisco(true);
+  const m = t.match(/\b(?:i'm|i am|now) (?:turning|changing|going|glowing|switching)(?: to)? ([a-z ]{3,20}?)(?: now)?[.!]/);
+  if (m && colorHex(m[1].trim())) { if (disco) setDisco(false); setLook(m[1].trim()); }
+}
+// ---- disco mode (secret! no button, only by saying it): rainbow robo that bops around ----
+let disco = null;
+function hslHex(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+}
+function setDisco(on) {
+  if (disco) { clearInterval(disco); disco = null; }
+  document.body.classList.toggle('disco', on);
+  if (!on) return setLook(myColor, myStyle);   // back to his normal color
+  const root = document.documentElement.style, start = performance.now();
+  disco = setInterval(() => {
+    const hex = hslHex(((performance.now() - start) / 11) % 360, 100, 64);   // full rainbow every ~4 seconds
+    root.setProperty('--robo', hex);
+    for (const a of ['22', '33', '40', '59', '66']) root.setProperty('--robo-' + a, hex + a);
+    if (!talking && !thinking && !listening && Math.random() < .02) feel(['joy', 'happy', 'excited', 'wink'][Math.floor(Math.random() * 4)], 1400);
+  }, 50);
+}
+
+if (!$('heyrobo').querySelector('i')) tile($('heyrobo'), 'hey robo', false);
+setClean(clean);
+
+// ---- kaios: no touchscreen, so the keypad does everything ----
+if (KAI) {
+  document.body.classList.add('kai'); $('soft').hidden = false; $('pass').hidden = false; $('pass').value = roboKey;
+  $('host').placeholder = 'pc ip or https address';
+  const focusables = () => [...$('curtain').querySelectorAll('input, button')].filter(el => el.offsetParent && !el.closest('[hidden]'));
+  const go = el => { if (!el) return; el.focus(); el.scrollIntoView({ block: 'nearest' }); };
+  addEventListener('keydown', e => {
+    if (e.defaultPrevented) return;
+    const open = pull > .5, typing = document.activeElement && document.activeElement.tagName === 'INPUT';
+    if (ringing) { quiet(); e.preventDefault(); return; }
+    switch (e.key) {
+      case 'SoftLeft':
+        if (typing) { document.activeElement.blur(); go(document.querySelector('#settings .row button:not([hidden])')); break; }   // escape the text box
+        slide(open ? 0 : 1); showSettings(false); break;
+      case 'SoftRight': if (open && !$('settings').hidden) { slide(0); showSettings(false); } else { slide(1); showSettings(true); setTimeout(() => go(document.querySelector('#settings .row button:not([hidden])')), 350); } break;
+      case 'Enter':
+        if (open && document.activeElement && document.activeElement.tagName === 'BUTTON') { document.activeElement.click(); break; }   // press the tile
+        if (open && document.activeElement && document.activeElement !== document.body) return;   // let forms work
+        if (listening && recognizer) stopListening(); else if (!thinking) { quiet(); startListening(true); }
+        break;
+      case 'ArrowDown': case 'ArrowUp': {
+        if (!open) { if (e.key === 'ArrowDown') slide(1); break; }
+        const list = focusables(), i = list.indexOf(document.activeElement);
+        // tiles are in 2 columns, so up/down jumps a whole row there
+        const down = e.key === 'ArrowDown', tiles = list.filter(el => el.closest('#settings .row'));
+        const t = tiles.indexOf(document.activeElement);
+        let next;
+        if (t >= 0) {
+          const k = t + (down ? 2 : -2);
+          next = down ? tiles[Math.min(k, tiles.length - 1)] : (tiles[k] || list[list.indexOf(tiles[0]) - 1] || tiles[0]);
+        } else next = list[i + (down ? 1 : -1)];
+        go(next || document.activeElement);   // at the very top or bottom: stay put (back closes)
+        break;
+      }
+      case 'ArrowLeft': case 'ArrowRight': {
+        if (!open || typing) return;      // moving the cursor while typing
+        const list = focusables(), i = list.indexOf(document.activeElement);
+        if (i >= 0) go(list[Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))]);
+        break;
+      }
+      case 'Backspace': case 'EndCall':
+        if (typing && document.activeElement.value) return;     // deleting text
+        if (open) { if (document.activeElement) document.activeElement.blur(); slide(0); showSettings(false); break; }
+        return;                                                  // closed: let kaios close the app
+      case '#': if (typing) return; setMuted(!muted); hint(muted ? 'muted.' : 'sound on.'); break;
+      default: return;
+    }
+    e.preventDefault();
+  }, true);   // catch keys before a text box can swallow them
+  $('curtain').addEventListener('focusin', e => { if (e.target.tagName === 'INPUT') { $('soft').firstChild.textContent = 'done'; hint('left key = done typing'); } });
+  $('curtain').addEventListener('focusout', e => { if (e.target.tagName === 'INPUT') $('soft').firstChild.textContent = 'menu'; });
+}
+
+// ---- installable app ----
+if (served && !KAI && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.log('app mode needs the robo certificate installed:', e.message));
+
+// ---- picks up new versions by itself (when opened from robo-server) ----
+if (served && !KAI) {
+  const stamp = t => t.length + ':' + [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
+  let mine = null;
+  const check = async () => {
+    try {
+      const text = await (await limit(fetch(location.pathname, { cache: 'no-store' }), 8000)).text();
+      if (!mine) { mine = stamp(text); return; }
+      const calm = !talking && !thinking && !listening && !ringing && !rain && !(document.activeElement && document.activeElement.tagName === 'INPUT') && !recognizer && performance.now() > armedUntil;
+      if (stamp(text) !== mine && calm && text.includes('<svg id="face"')) location.reload();
+    } catch (e) {}
+  };
+  check(); setInterval(check, 30000);
+}
+
+// ---- Weather ----
+function describe(code) {
+  if (code === 0) return ['Clear', 'happy'];
+  if (code <= 2) return ['Partly cloudy', 'happy'];
+  if (code === 3) return ['Cloudy', 'flat'];
+  if (code <= 48) return ['Foggy', 'flat'];
+  if (code <= 67) return ['Rainy', 'flat'];
+  if (code <= 77) return ['Snowy', 'wow'];
+  if (code <= 82) return ['Showers', 'flat'];
+  if (code <= 86) return ['Snow showers', 'wow'];
+  return ['Thunderstorm', 'wow'];
+}
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+async function updateWeather() {
+  if (!place) return;
+  const wanted = place;
+  try {
+    const d = await getJSON('https://api.open-meteo.com/v1/forecast?latitude=' + wanted.lat + '&longitude=' + wanted.lon +
+      '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&timezone=auto&forecast_days=1');
+    if (wanted !== place) return;
+    const [text, mood] = describe(d.current.weather_code);
+    $('weather').textContent = Math.round(d.current.temperature_2m) + '°F · ' + text + ' · H ' +
+      Math.round(d.daily.temperature_2m_max[0]) + '° L ' + Math.round(d.daily.temperature_2m_min[0]) + '°';
+    weatherMood = mood; sky = { code: d.current.weather_code, temp: d.current.temperature_2m };
+    lastGood = new Date();
+    $('status').textContent = wanted.name + ' · updated ' + lastGood.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ' · Open-Meteo';
+  } catch (e) {
+    $('status').textContent = "Couldn't update weather, will retry" + (lastGood ? ' (showing old info)' : '');
+    if (!lastGood) $('weather').textContent = 'No weather yet';
+  }
+}
+
+onSend('form', async e => {
+  e.preventDefault();
+  $('status').textContent = 'Searching…';
+  try {
+    const d = await getJSON('https://geocoding-api.open-meteo.com/v1/search?count=1&name=' + encodeURIComponent($('city').value.trim()));
+    if (!d.results) { $('status').textContent = 'Not found. Try just the city name or ZIP.'; return; }
+    const p = d.results[0];
+    place = { lat: p.latitude, lon: p.longitude, name: [p.name, p.admin1].filter(Boolean).join(', ') };
+    lastGood = null;
+    try { localStorage.setItem('roboPlace', JSON.stringify(place)); } catch (e) {}
+    showSettings(false);
+    updateWeather();
+  } catch (err) { $('status').textContent = "Couldn't search. Check Wi-Fi."; }
+});
+function showSettings(on) {
+  $('settings').hidden = !on; curtain.classList.toggle('setting', on); $('answer').hidden = true;
+  fit();
+}
+$('change').onclick = () => showSettings($('settings').hidden);
+
+async function stayAwake() { try { await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { stayAwake(); updateWeather(); } });
+$('full').onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+  stayAwake();
+};
+addEventListener('online', updateWeather);
+setInterval(updateWeather, 10 * 60 * 1000);
+stayAwake(); updateWeather();
+if (!place) { showSettings(true); slide(1); }
+</script>
+</body>
+</html>
