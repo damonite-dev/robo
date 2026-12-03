@@ -5,3 +5,4 @@ robo-pass.txt
 *.pem
 .wrangler/
 node_modules/
+launcher-build/
