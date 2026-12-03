@@ -408,11 +408,17 @@ async function record(tap) {
     mine.rec.onstop = async () => {
       off(); listening = false; thinking = true;
       let heard;
+      const size = parts.reduce((n, b) => n + b.size, 0);
+      if (!size) { thinking = false; return quit("the mic didn't record anything. try again?"); }
       try {
-        const r = await limit(fetch(api('/transcribe'), { method: 'POST', body: new Blob(parts) }), 90000);
+        const r = await limit(fetch(api('/transcribe'), { method: 'POST', body: new Blob(parts, { type: parts[0].type || 'audio/ogg' }) }), 20000);
         if (!r.ok) throw new Error('error ' + r.status);
         heard = (await r.json()).text;
-      } catch (e) { thinking = false; return quit("whisper didn't answer. check the server window."); }
+      } catch (e) {
+        thinking = false;
+        const why = /timed out/.test(e.message) ? 'took too long' : e.message === 'Failed to fetch' || e.name === 'TypeError' ? 'no connection' : e.message;
+        return quit(onCloud() ? "couldn't hear you (" + why + ", " + Math.round(size / 1024) + " kb). try again?" : "whisper didn't answer. check the server window.");
+      }
       thinking = false; recognizer = null;
       if (!heard) return hint("didn't catch that.");
       showSettings(false); slide(0); askAI(heard);
