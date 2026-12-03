@@ -294,7 +294,8 @@ function frame(t) {
   let name = emotion || restingLook();
   if (pull > .03) name = emotion || (pull < .45 ? 'curious' : pull < .97 ? 'surprised' : 'curious');
 
-  if (thinking) name = 'thinking';
+  if (thinking) { name = 'thinking'; thinkingSince = thinkingSince || t; if (t - thinkingSince > 25000) { thinking = false; hint('that took too long. try again?'); } }   // never stuck thinking
+  else thinkingSince = 0;
   if (listening || t < armedUntil) name = 'listening';
   if (t - wokeAt < 1200) name = 'shocked';
   // booting up: flicker on, eyes pop open, look left, look right, happy blink
@@ -520,9 +521,14 @@ function watchGoogle(r, onDead) {
   r.onstart = r.onaudiostart = () => { alive = true; };
   setTimeout(() => { if (!alive && served && !document.hidden) { noGoogle('never started', false); try { r.abort(); } catch (e) {} onDead(); } }, 8000);
 }
+// is he too busy to listen? clears leftovers from a mic that already stopped, so a stuck flag can't eat every tap
+function busy() {
+  if (recognizer && !listening && !thinking) recognizer = null;
+  return thinking ? 'still thinking...' : recognizer ? 'still listening...' : '';
+}
 function startListening(tap) {
   if (served && (!googleOk || (PHONE && ears))) {
-    if (thinking || recognizer) return;
+    { const why = busy(); if (why) return hint(why); }
     if (!navigator.mediaDevices || !window.MediaRecorder) return hint("this browser can't record.");
     hush(); talking = false;
     return record(tap);
@@ -531,7 +537,7 @@ function startListening(tap) {
   if (!window.isSecureContext) return hint('the mic is blocked on this address. see the chrome flag step.');
   if (!SR) return hint("this browser can't do voice.");
   if (!aiHost) return hint('add your ai ip in settings first.');
-  if (thinking || recognizer) return;
+  { const why = busy(); if (why) return hint(why); }
   hush(); talking = false;
   if (ears && ears.google) ears.pause();   // only one google mic at a time
   const r = new SR();
@@ -551,7 +557,11 @@ function startListening(tap) {
     showSettings(false); slide(0); askAI(heard);
   };
   watchGoogle(r, () => { recognizer = null; listening = false; if (ears && ears.google) ears.resume(); hint('switched to the pc ears. try again.'); });
-  try { r.tap = tap; r.start(); recognizer = r; listening = true; chime(); $('hint').hidden = true; } catch (e) { hint("couldn't start the mic."); }
+  const go = () => { r.tap = tap; r.start(); recognizer = r; listening = true; chime(); $('hint').hidden = true; };
+  try { go(); } catch (e) {
+    // chrome sometimes needs a moment before the mic can start again
+    setTimeout(() => { try { go(); } catch (e2) { hint("couldn't start the mic."); } }, 350);
+  }
 }
 function stopListening() {
   clearTimeout(holdTimer);
@@ -566,7 +576,7 @@ addEventListener('pointerdown', e => {
   drag = { x: e.clientX, y: e.clientY, from: pull, moved: false, lastX: e.clientX, dir: 0, turns: 0 };
   lookToward(e);
   drag.woke = wake();
-  if (!pull && !e.target.closest('#curtain')) holdTimer = setTimeout(() => { if (drag && !drag.moved) { drag.held = true; startListening(); } }, drag.woke ? 1200 : 500);
+  if (!pull && !e.target.closest('#curtain')) holdTimer = setTimeout(() => { if (drag && !drag.moved) { drag.held = true; startListening(); } }, drag.woke ? 1200 : tapTalk ? 900 : 500);   // tap mode: a slow tap isn't a hold
 });
 addEventListener('pointermove', e => {
   if (!drag) return;
@@ -598,7 +608,7 @@ function release(e) {
     if (!open) feel(from > .5 ? 'happy' : 'suspicious', 1400);
   } else if (!moved && !held && !woke && e.type === 'pointerup' && !pull) {
     if (listening && recognizer && recognizer.tap) stopListening();
-    else if (tapTalk && !thinking) startListening(true);
+    else if (tapTalk) startListening(true);   // if he's busy it says why instead of ignoring you
     else if (talking) quiet();   // tap to shush
     else poke();
   }
@@ -862,7 +872,7 @@ function say(text, mood) {
   speak(text).then(ok => { if (!ok && turn === spoken) { cap = null; note(text, you); talking = true; if (!deviceVoice(text)) mumble(); } });
   captionBegin(you, text);
 }
-let aiHost = '192.168.4.20', thinking = false;
+let aiHost = '192.168.4.20', thinking = false, thinkingSince = 0;
 const chat = [];
 try { aiHost = localStorage.getItem('roboAI2') ?? aiHost; } catch (e) {}
 if (served && !KAI) aiHost = location.hostname;
