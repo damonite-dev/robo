@@ -26,3 +26,5 @@ change stuff, run `python build_worker.py`, push. cloudflare deploys `robo-worke
 - `VOICE_MODEL`: `2` for the newer aura 2 voices
 - `VOICE`: `device` to use the phone's own voice and save credits
 - `ROBO_KEY`: secret, makes robo private
+
+_auto-deploys from github via cloudflare workers builds._
