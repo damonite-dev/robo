@@ -4,14 +4,22 @@
 import json, shutil, subprocess, sys, zipfile
 from pathlib import Path
 CLOUD = 'https://robo.damianthegenius.workers.dev'
-VERSION = '3.0.0'
+VERSION = '3.0.1'
 subprocess.run([sys.executable, 'build_kaios.py', CLOUD], check=True, capture_output=True)
 out = Path('launcher-build'); shutil.rmtree(out, ignore_errors=True); shutil.copytree('kaios', out)
 page = (out / 'index.html').read_text()
 page = page.replace('<script src="app.js" defer></script>', '<script src="app.js" defer></script><script src="boot.js" defer></script>')
 (out / 'index.html').write_text(page)
-(out / 'boot.js').write_text("""// turn on the updater. first open uses the copy inside the app, after that the newest one from the cloud
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.log('updater off:', e));
+(out / 'boot.js').write_text("""// turn on the updater. the very first open restarts once so it shows the newest robo right away, not the copy inside the app
+if ('serviceWorker' in navigator) {
+  const first = !navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(e => console.log('updater off:', e));
+  if (first) navigator.serviceWorker.addEventListener('controllerchange', () => {
+    let done = false;
+    try { done = sessionStorage.getItem('roboRestarted'); sessionStorage.setItem('roboRestarted', '1'); } catch (e) {}
+    if (!done) location.reload();   // only ever once
+  });
+}
 """)
 (out / 'sw.js').write_text(f"""// robo updater: hands the app the newest index.html and app.js from the cloud (falls back to the last one, then the copy inside the app)
 const CLOUD = '{CLOUD}/kai/', BOX = 'robo-live';
