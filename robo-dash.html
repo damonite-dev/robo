@@ -211,9 +211,19 @@ const looks = {
   wink: { hr: -92, lb: .1, mc: 22, mw: 62 },
   dizzy: { h: 66, w: 66, hr: 30, mw: 40, mc: -6, mo: 10 }
 };
-const cur = { ...base, x: 0, y: 0 };
-const BOOT = 2400;
+const cur = { ...base, x: 0, y: 0, ...bootShape(0) };   // start as the thin line
+const BOOT = 3300;
 let bootAt = performance.now(), booted = false;
+// power-on, like an old tv: a thin line of light, it splits into two eyes, they pop open, he looks around, little hop, happy blink
+function bootShape(b) {
+  if (b < 620) return { w: 150, h: 3, cross: 66, mw: 0, mc: 0, mo: 0, hr: 0, wr: 0, lt: 0, lb: 0, tilt: 0 };   // one line across the middle
+  if (b < 860) return { w: 76, h: 3, cross: 0, mw: 0, mc: 0, mo: 0 };                                          // splits into two
+  if (b < 1150) return { w: 86, h: 122, mw: 24, mc: 0, mo: 28 };                                              // pop! eyes open
+  if (b < 2650) return {};                                                                                    // looking around
+  if (b < 2850) return { oy: -18 };                                                                           // little hop
+  return {};
+}
+const bootLook = b => b < 1150 ? { x: 0, y: -4 } : b < 1650 ? { x: -32, y: 2 } : b < 2150 ? { x: 32, y: 2 } : b < 2650 ? { x: 0, y: -16 } : { x: 0, y: 0 };
 let emotion = null, emotionUntil = 0, glance = { x: 0, y: 0 }, nextGlance = 0, nextBlink = 1500, blinkStart = -1000, nextIdle = 8000;
 let pull = 0, pointer = null, pokes = [], thinkFrom = null;
 let awakeUntil = 0, wokeAt = -9999, listening = false, armedUntil = 0;
@@ -257,7 +267,7 @@ function frame(t) {
   if (t - wokeAt < 1200) name = 'shocked';
   // booting up: flicker on, eyes pop open, look left, look right, happy blink
   const boot = t - bootAt;
-  if (boot < BOOT) name = boot < 420 ? 'booting' : boot < 900 ? 'surprised' : boot < 1900 ? 'neutral' : 'happy';
+  if (boot < BOOT) name = boot < 2150 ? 'neutral' : boot < 2650 ? 'curious' : 'happy';
   // little things he does on his own
   if (talking || thinking) nextIdle = t + 5000;
   if (t > nextIdle) {
@@ -290,14 +300,16 @@ function frame(t) {
 
   if (t - wokeAt < 1200) look = { x: (t - wokeAt < 500 ? Math.sin(t / 25) * 7 : 0), y: -14 };
   if (boot < BOOT) {
-    look = boot < 900 ? { x: 0, y: -6 } : boot < 1400 ? { x: -32, y: 2 } : boot < 1900 ? { x: 32, y: 2 } : { x: 0, y: 0 };
-    if (boot > 1950 && boot < 2000) nextBlink = t;   // one happy blink at the end
-    if (boot < 1900) nextBlink = Math.max(nextBlink, t + 200);
+    look = bootLook(boot);
+    if (boot > 2900 && boot < 2950) nextBlink = t;   // one happy blink at the end
+    if (boot < 2850) nextBlink = Math.max(nextBlink, t + 200);
     nextIdle = t + 4000; nextGlance = t + 1500;
-    // power-on flicker
-    $('all').setAttribute('opacity', boot < 80 ? 0 : boot < 160 ? .7 : boot < 230 ? .15 : boot < 330 ? .9 : boot < 380 ? .4 : 1);
-  } else if (!booted) { booted = true; $('all').setAttribute('opacity', 1); }
+    // power-on flicker while the line warms up
+    $('all').setAttribute('opacity', boot < 120 ? 0 : boot < 190 ? .8 : boot < 250 ? .2 : boot < 360 ? 1 : boot < 410 ? .45 : 1);
+    $('mouth').setAttribute('opacity', boot < 900 ? 0 : 1);   // no mouth until the eyes pop open
+  } else if (!booted) { booted = true; $('all').setAttribute('opacity', 1); $('mouth').setAttribute('opacity', 1); }
   const target = { ...base, ...looks[name], x: look.x, y: look.y };
+  if (boot < BOOT) Object.assign(target, bootShape(boot));
   if (talking) target.mo = Math.abs(Math.sin(t / 85) * Math.sin(t / 230)) * 38;
   if (thinking && name === 'thinking') {
     // look up at the thought, check the other side, then squeeze eyes: hmm...
@@ -1025,7 +1037,7 @@ async function startEars() {
     if (voice) { voiced += 50; lastVoice = now; }
     if (!voiced && now - began > 2500) return drop();
     const armed = now < armedUntil;   // after "yeah?": give you time for the whole question
-    if (voiced && (now - lastVoice > (armed ? 650 : 450) || now - began > (armed ? 12000 : 3000))) {
+    if (voiced && (now - lastVoice > (armed ? 650 : 350) || now - began > (armed ? 12000 : 2600))) {   // waiting for his name: send it the moment you pause
       if (voiced < 250) return drop();
       const done = rec; rec = null;
       done.onstop = async () => {
