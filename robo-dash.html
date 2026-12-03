@@ -475,6 +475,7 @@ async function record(tap) {
       if (!size) { thinking = false; return quit("the mic didn't record anything. try again?"); }
       try {
         const r = await limit(fetch(api('/transcribe'), { method: 'POST', body: new Blob(parts, { type: parts[0].type || 'audio/ogg' }) }), 20000);
+        if (r.status === 429) { thinking = false; return quit(((await r.json().catch(() => ({}))).error || 'slow down a sec.').toLowerCase()); }   // spam guard said slow down
         if (!r.ok) throw new Error('error ' + r.status);
         heard = (await r.json()).text;
       } catch (e) {
