@@ -206,11 +206,14 @@ const looks = {
   shocked: { w: 94, h: 130, mw: 30, mc: 0, mo: 38 },
   listening: { w: 86, h: 114, mw: 24, mc: 6 },
   asleep: { w: 78, h: 12, mw: 16, mc: 0, mo: 8 },
+  booting: { w: 70, h: 8, mw: 10, mc: 0, mo: 0 },
   excited: { w: 88, h: 112, mc: 22, mw: 70, mo: 22 },
   wink: { hr: -92, lb: .1, mc: 22, mw: 62 },
   dizzy: { h: 66, w: 66, hr: 30, mw: 40, mc: -6, mo: 10 }
 };
 const cur = { ...base, x: 0, y: 0 };
+const BOOT = 2400;
+let bootAt = performance.now(), booted = false;
 let emotion = null, emotionUntil = 0, glance = { x: 0, y: 0 }, nextGlance = 0, nextBlink = 1500, blinkStart = -1000, nextIdle = 8000;
 let pull = 0, pointer = null, pokes = [], thinkFrom = null;
 let awakeUntil = 0, wokeAt = -9999, listening = false, armedUntil = 0;
@@ -252,6 +255,9 @@ function frame(t) {
   if (thinking) name = 'thinking';
   if (listening || t < armedUntil) name = 'listening';
   if (t - wokeAt < 1200) name = 'shocked';
+  // booting up: flicker on, eyes pop open, look left, look right, happy blink
+  const boot = t - bootAt;
+  if (boot < BOOT) name = boot < 420 ? 'booting' : boot < 900 ? 'surprised' : boot < 1900 ? 'neutral' : 'happy';
   // little things he does on his own
   if (talking || thinking) nextIdle = t + 5000;
   if (t > nextIdle) {
@@ -283,6 +289,14 @@ function frame(t) {
   if (pull > .03) look = { x: Math.sin(t / 700) * 8, y: -26 };
 
   if (t - wokeAt < 1200) look = { x: (t - wokeAt < 500 ? Math.sin(t / 25) * 7 : 0), y: -14 };
+  if (boot < BOOT) {
+    look = boot < 900 ? { x: 0, y: -6 } : boot < 1400 ? { x: -32, y: 2 } : boot < 1900 ? { x: 32, y: 2 } : { x: 0, y: 0 };
+    if (boot > 1950 && boot < 2000) nextBlink = t;   // one happy blink at the end
+    if (boot < 1900) nextBlink = Math.max(nextBlink, t + 200);
+    nextIdle = t + 4000; nextGlance = t + 1500;
+    // power-on flicker
+    $('all').setAttribute('opacity', boot < 80 ? 0 : boot < 160 ? .7 : boot < 230 ? .15 : boot < 330 ? .9 : boot < 380 ? .4 : 1);
+  } else if (!booted) { booted = true; $('all').setAttribute('opacity', 1); }
   const target = { ...base, ...looks[name], x: look.x, y: look.y };
   if (talking) target.mo = Math.abs(Math.sin(t / 85) * Math.sin(t / 230)) * 38;
   if (thinking && name === 'thinking') {
@@ -895,16 +909,17 @@ onSend('ask', e => {
 const NAME = '(?:robo|robbo|roboh|robow|robos|rowbo|row bo|rubo|robot|robots|rowboat|robe|roblox|rob|robbie|ruby|rubio)';
 const HEY = new RegExp('^\\W*(?:(?:hey|hay|hi|hey there|okay|ok|yo)\\W+' + NAME + '|robo|robbo|robot)\\b\\W*', 'i');   // "robo, ..." alone works too
 const CUT = new RegExp('\\b(?:hey|hay|hi|okay|ok|yo)\\W+' + NAME + '\\b', 'i');
-let ears = null;
+let ears = null, lastYeah = -9999;
 function heard(text) {
   if (ringing && /\bsnooze\b/i.test(text)) return snooze();
   if (ringing && /\b(stop|okay|ok|i'm up|off)\b/i.test(text)) return quiet();
   const called = text.match(HEY);
   const q = called ? text.slice(called[0].length).trim() : performance.now() < armedUntil ? text.trim() : '';
   if ((!called && !q) || thinking || listening) return;
+  if (!q && performance.now() - lastYeah < 2500) return;   // already said "yeah?" for this one
   wake();
   chime();
-  if (!q) { armedUntil = performance.now() + 10000; return say('Yeah?'); }
+  if (!q) { armedUntil = performance.now() + 10000; lastYeah = performance.now(); return say('Yeah?'); }
   armedUntil = 0; showSettings(false); slide(0); askAI(q);
 }
 // loud noise (door slam, someone yelling, music kicking in): he perks up and looks around
@@ -984,14 +999,18 @@ async function startEars() {
   clipFor('Yeah?').catch(() => {});
   const ac = sound(), meter = ac.createAnalyser(), samples = new Float32Array(1024);
   meter.fftSize = 1024; ac.createMediaStreamSource(stream).connect(meter);
-  let rec = null, began = 0, voiced = 0, lastVoice = 0, floor = .01, busy = false;
+  let rec = null, began = 0, voiced = 0, lastVoice = 0, floor = .01, inFlight = 0;
+  // keep the line to the cloud warm so each check doesn't start with a slow handshake (no ai, costs nothing)
+  const warm = () => { if (onCloud() && !document.hidden) fetch(api('/api/tags')).catch(() => {}); };
+  warm(); const warmer = setInterval(warm, 40000);
+  const slim = () => { try { return new MediaRecorder(stream, { audioBitsPerSecond: 24000 }); } catch (e) { return new MediaRecorder(stream); } };   // smaller clips = faster upload on phones
   const drop = () => { if (rec) { rec.onstop = null; if (rec.state !== 'inactive') rec.stop(); rec = null; } };
   const timer = setInterval(() => {
     const now = performance.now();
     if (ac.state !== 'running') return hint('tap once so i can listen.');
     if (thinking || listening || recognizer || document.hidden) { cutFrom = now; return drop(); }
     if (talking) { drop(); return listenOver(now); }   // only waiting to be interrupted
-    if (busy) return drop();
+    if (inFlight > 1) return drop();   // two checks already going: wait (used to throw away everything while even one was going)
     meter.getFloatTimeDomainData(samples);
     const level = Math.sqrt(samples.reduce((a, v) => a + v * v, 0) / samples.length);
     noiseCheck(level, floor);
@@ -999,7 +1018,7 @@ async function startEars() {
     floor += (level - floor) * (voice ? .002 : .05);
     if (!rec) {
       const parts = [];
-      rec = new MediaRecorder(stream); rec.parts = parts;
+      rec = slim(); rec.parts = parts;
       rec.ondataavailable = e => parts.push(e.data);
       rec.start(); began = now; voiced = 0;
     }
@@ -1010,12 +1029,12 @@ async function startEars() {
       if (voiced < 250) return drop();
       const done = rec; rec = null;
       done.onstop = async () => {
-        busy = true;
+        inFlight++;
         try {
-          const r = await limit(fetch(api(performance.now() < armedUntil ? '/transcribe' : '/transcribe?wake=1'), { method: 'POST', body: new Blob(done.parts) }), 30000);
-          if (r.ok && ears === me) { const { text } = await r.json(); busy = false; heard(text || ''); }
+          const r = await limit(fetch(api(performance.now() < armedUntil ? '/transcribe' : '/transcribe?wake=1'), { method: 'POST', body: new Blob(done.parts, { type: done.parts[0] && done.parts[0].type || '' }) }), 15000);
+          if (r.ok && ears === me) { const { text } = await r.json(); heard(text || ''); }
         } catch (e) {}
-        busy = false;
+        inFlight--;
       };
       done.stop();
     }
@@ -1025,7 +1044,7 @@ async function startEars() {
   function listenOver(now) {
     if (now < nextCut) return;
     nextCut = now + 2200;   // fewer clips while he talks = less work for the pc
-    const parts = [], cut = new MediaRecorder(stream);
+    const parts = [], cut = slim();
     cut.ondataavailable = e => parts.push(e.data);
     cut.onstop = async () => {
       if (ears !== me || now < cutFrom || waiting > 1) return;
@@ -1044,7 +1063,7 @@ async function startEars() {
     cut.start();
     setTimeout(() => { if (cut.state !== 'inactive') cut.stop(); }, 2600);
   }
-  me.stop = () => { clearInterval(timer); drop(); off(); };
+  me.stop = () => { clearInterval(timer); clearInterval(warmer); drop(); off(); };
 }
 function setEars(on) {
   try { localStorage.setItem('roboWake', on ? '1' : ''); } catch (e) {}
