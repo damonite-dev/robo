@@ -1,0 +1,9 @@
+// cloudflare reads this when it deploys robo from github
+{
+  "name": "robo",                       // must match the worker's name in cloudflare
+  "main": "robo-worker.js",             // made by build_worker.py (face + kaios app + brain, all in one file)
+  "compatibility_date": "2026-11-01",
+  "ai": { "binding": "AI" },            // workers ai: his ears, brain and voice
+  "keep_vars": true,                    // don't wipe variables set in the dashboard (SPEAKER, VOICE_MODEL, VOICE...)
+  "observability": { "enabled": true }  // logs in the dashboard if something breaks
+}

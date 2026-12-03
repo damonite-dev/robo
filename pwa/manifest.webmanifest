@@ -1,0 +1,43 @@
+{
+  "name": "Robo",
+  "short_name": "Robo",
+  "id": "robo-cloud",
+  "lang": "en-US",
+  "description": "Your little robot buddy. Talks, sets timers, plays music, answers questions.",
+  "start_url": "https://robo.damianthegenius.workers.dev/kai/index.html",
+  "theme_color": "#05090b",
+  "background_color": "#05090b",
+  "orientation": "natural",
+  "categories": [
+    "utilities"
+  ],
+  "icons": [
+    {
+      "src": "https://robo.damianthegenius.workers.dev/kai/icons/robo_56.png",
+      "type": "image/png",
+      "sizes": "56x56"
+    },
+    {
+      "src": "https://robo.damianthegenius.workers.dev/kai/icons/robo_112.png",
+      "type": "image/png",
+      "sizes": "112x112"
+    }
+  ],
+  "b2g_features": {
+    "version": "1.1.0",
+    "subtitle": "Your little robot buddy",
+    "developer": {
+      "name": "Robo",
+      "url": "https://robo.damianthegenius.workers.dev"
+    },
+    "origin": "https://robo.damianthegenius.workers.dev",
+    "privacy_policy_url": "https://robo.damianthegenius.workers.dev/privacy"
+  },
+  "scope": "https://robo.damianthegenius.workers.dev/kai/",
+  "display": "standalone",
+  "developer": {
+    "name": "Robo",
+    "url": "https://robo.damianthegenius.workers.dev"
+  },
+  "default_locale": "en-US"
+}
