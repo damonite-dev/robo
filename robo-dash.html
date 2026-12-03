@@ -2225,6 +2225,15 @@ stayAwake(); startUp();
 
 // ---- the loading screen: the bar only moves when he actually gets each thing done ----
 async function startUp() {
+  // seen it before on this device? skip the loading bar, go straight to the eyes. the jobs still run quietly
+  let seen = false;
+  try { seen = !!localStorage.getItem('roboLoaded'); } catch (e) {}
+  if (seen) {
+    $('bootbar').remove(); bootAt = performance.now();
+    if (served) clipFor('Yeah?').catch(() => {});
+    updateWeather();
+    return;
+  }
   const fill = $('bootfill'), msg = $('bootmsg'), pct = $('bootpct');
   let shown = 0, target = 0;
   const counter = setInterval(() => { shown += Math.max(1, Math.ceil((target - shown) / 4)); if (shown > target) shown = target; pct.textContent = shown + '%'; }, 40);
@@ -2249,6 +2258,7 @@ async function startUp() {
   await step(91, place ? 'checking weather' : 'no city, skipping weather', async () => { if (place) await updateWeather(); return ''; });
   await step(100, 'calibrating eyes', null, 480);
   await wait(250); clearInterval(counter); pct.textContent = '100%';
+  try { localStorage.setItem('roboLoaded', '1'); } catch (e) {}   // only the first time ever shows the loading bar
   // ...and the bar stretches into his line of light, then the tv power-on
   $('bootbar').classList.add('squash');
   await wait(260); $('bootbar').classList.add('gone');
