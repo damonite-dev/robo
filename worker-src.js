@@ -17,6 +17,9 @@ const SW = __SW__;
 const BRAIN = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';   // smarter one, still quick in the cloud
 const SMALL_BRAIN = '@cf/meta/llama-3.2-3b-instruct';     // backup
 const EARS = '@cf/openai/whisper-large-v3-turbo';
+const QUICK_EARS = '@cf/openai/whisper-tiny-en';   // tiny and fast: just for catching "hey robo"
+const NAME = /\b(robo|robbo|roboh|robow|robos|rowbo|row bo|rubo|robot|robots|rowboat|robe|roblox|robbie|ruby|rubio)\b/i;
+const HEYISH = /\b(hey|hay|hi|ok|okay|yo)\b|\b(rob|row|rub)/i;
 const VOICE = '@cf/deepgram/aura-1';   // melotts got retired nov 2026
 const VOICE2 = '@cf/deepgram/aura-2-en';   // newer, more expressive, costs 2x. set VOICE_MODEL = 2 to use it
 const voiceModel = env => String(env.VOICE_MODEL) === '2' ? VOICE2 : VOICE;
@@ -165,9 +168,18 @@ async function chat(request, env, ctx) {
 async function transcribe(request, env, wake) {
   const audio = new Uint8Array(await request.arrayBuffer());
   if (!audio.length || audio.length > MAX_BYTES) return reply({}, 413);
-  let out;
-  out = await env.AI.run(EARS, { audio: toB64(audio), task: 'transcribe', language: 'en', vad_filter: true, initial_prompt: wake ? 'Hey Robo.' : HINT, condition_on_previous_text: false, beam_size: wake ? 1 : 3 });
-  let text = String(out.text || '').trim();
+  const big = async () => String((await env.AI.run(EARS, { audio: toB64(audio), task: 'transcribe', language: 'en', vad_filter: true, initial_prompt: wake ? 'Hey Robo.' : HINT, condition_on_previous_text: false, beam_size: wake ? 1 : 3 })).text || '').trim();
+  let text;
+  if (wake) {
+    // listening for his name: the tiny model is way faster. the big one only steps in when it matters
+    let quick = null;
+    try { quick = String((await env.AI.run(QUICK_EARS, { audio: [...audio] })).text || '').trim(); } catch (e) { console.log('quick ears failed:', e.message); }
+    const words = quick ? quick.split(/\s+/).length : 0;
+    if (quick === null) text = await big();                                   // tiny model broke: use the big one
+    else if (NAME.test(quick) && words > 3) text = await big();               // "hey robo what time is it": get the question right
+    else if (!NAME.test(quick) && HEYISH.test(quick)) text = await big();     // borderline ("hey rob oh"): double check
+    else text = quick;                                                        // no name, or just "hey robo": done, fast
+  } else text = await big();
   // whisper sometimes "hears" a random language (icelandic lol) or its famous fake lines in noise. robo only speaks english
   const weird = (text.match(/[^\x00-\x7F’‘“”—–…éèáíóúñü]/g) || []).length;
   if (weird > 1 || /^(thanks? (you )?for watching|thank you|you|bye|please subscribe.*|subtitles by.*)?$/i.test(text.replace(/[\s.!?,]+$/, ''))) text = '';
