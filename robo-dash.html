@@ -19,6 +19,17 @@
   #face.roll { animation: roll 1.2s ease-in-out; }
   #face.flipped { transform: rotate(180deg); }
   @keyframes roll { to { transform: rotate(360deg); } }
+  /* startup: a little loading bar before he powers on */
+  #bootbar { position: fixed; z-index: 30; left: 50%; top: 46%; transform: translate(-50%, -50%); width: 36vmin; display: flex; flex-direction: column; align-items: center; gap: 2.4vmin;
+             pointer-events: none; transition: opacity .3s, width .35s ease-in; }
+  #bootbar span { font: 600 3vmin ui-monospace, monospace; letter-spacing: .6em; padding-left: .6em; color: var(--robo); opacity: .75; animation: blinky .5s steps(2) infinite; }
+  #bootbar i { display: block; width: 100%; height: 1vmin; border-radius: 1vmin; background: var(--robo-22); overflow: hidden; position: relative; }
+  #bootbar i::after { content: ''; position: absolute; inset: 0; background: var(--robo); transform-origin: left; transform: scaleX(0); animation: loading 1.5s cubic-bezier(.5, .1, .6, 1) .15s forwards; }
+  #bootbar.squash { width: 52vmin; }
+  #bootbar.squash span { opacity: 0; }
+  #bootbar.gone { opacity: 0; }
+  @keyframes loading { 30% { transform: scaleX(.22); } 55% { transform: scaleX(.3); } 80% { transform: scaleX(.85); } to { transform: scaleX(1); } }
+  @keyframes blinky { 50% { opacity: .25; } }
   #coin { position: fixed; z-index: 15; left: 50%; top: 10%; width: 20vmin; height: 20vmin; margin-left: -10vmin; border-radius: 50%; background: var(--robo); box-shadow: inset 0 0 0 1.2vmin #05090b55, 0 0 4vmin var(--robo-40);
           display: flex; align-items: center; justify-content: center; color: #05090b; font: 700 9vmin ui-monospace, monospace; }
   #coin.die { border-radius: 18%; }
@@ -140,6 +151,7 @@
   <div id="choices" hidden><button type="button">rock</button><button type="button">paper</button><button type="button">scissors</button></div>
   <button id="snooze" type="button" hidden>snooze 9 min</button>
   <div id="dim"></div>
+  <div id="bootbar"><span>robo</span><i></i></div>
   <div id="coin" hidden><b></b></div>
   <div id="on" title="listening for hey robo" hidden></div>
   <div id="hint" hidden></div>
@@ -212,18 +224,37 @@ const looks = {
   dizzy: { h: 66, w: 66, hr: 30, mw: 40, mc: -6, mo: 10 }
 };
 const cur = { ...base, x: 0, y: 0, ...bootShape(0) };   // start as the thin line
-const BOOT = 3300;
-let bootAt = performance.now(), booted = false;
+const BOOT = 3300, LOADING = 1900;   // loading bar time (ms), then the power-on
+let bootAt = performance.now() + LOADING, booted = false, chimed = false;
+setTimeout(() => $('bootbar').classList.add('squash'), LOADING - 300);   // the bar stretches into his line of light...
+setTimeout(() => $('bootbar').classList.add('gone'), LOADING - 120);
+setTimeout(() => $('bootbar').remove(), LOADING + 400);
+// startup beep-boop when his eyes pop open (only if sound is allowed already, so it never plays late)
+function bootChime() {
+  try {
+    if (!audio && !(navigator.userActivation && navigator.userActivation.hasBeenActive)) return;
+    const ac = sound(); if (ac.state !== 'running') return;
+    const t = ac.currentTime;
+    [392, 523, 659, 1047].forEach((f, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), at = t + i * .075;
+      o.type = i === 3 ? 'sine' : 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(i === 3 ? .16 : .11, at + .012); g.gain.exponentialRampToValueAtTime(.001, at + (i === 3 ? .35 : .12));
+      o.connect(g); g.connect(master); o.start(at); o.stop(at + .4);
+    });
+  } catch (e) {}
+}
 // power-on, like an old tv: a thin line of light, it splits into two eyes, they pop open, he looks around, little hop, happy blink
 function bootShape(b) {
   if (b < 620) return { w: 150, h: 3, cross: 66, mw: 0, mc: 0, mo: 0, hr: 0, wr: 0, lt: 0, lb: 0, tilt: 0 };   // one line across the middle
   if (b < 860) return { w: 76, h: 3, cross: 0, mw: 0, mc: 0, mo: 0 };                                          // splits into two
-  if (b < 1150) return { w: 86, h: 122, mw: 24, mc: 0, mo: 28 };                                              // pop! eyes open
-  if (b < 2650) return {};                                                                                    // looking around
+  if (b < 1100) return { w: 86, h: 122, mw: 24, mc: 0, mo: 28 };                                              // pop! eyes open
+  if (b < 1300) return { w: 54, h: 54, mw: 20, mc: 0, mo: 0 };                                                // focusing...
+  if (b < 1450) return { w: 90, h: 106 };                                                                     // ...focused
+  if (b < 2650) return {};                                                                                    // calibrating: looking around
   if (b < 2850) return { oy: -18 };                                                                           // little hop
   return {};
 }
-const bootLook = b => b < 1150 ? { x: 0, y: -4 } : b < 1650 ? { x: -32, y: 2 } : b < 2150 ? { x: 32, y: 2 } : b < 2650 ? { x: 0, y: -16 } : { x: 0, y: 0 };
+const bootLook = b => b < 1450 ? { x: 0, y: -4 } : b < 1750 ? { x: -32, y: 2 } : b < 2050 ? { x: 32, y: 2 } : b < 2250 ? { x: -32, y: 2 } : b < 2650 ? { x: 0, y: -16 } : { x: 0, y: 0 };
 let emotion = null, emotionUntil = 0, glance = { x: 0, y: 0 }, nextGlance = 0, nextBlink = 1500, blinkStart = -1000, nextIdle = 8000;
 let pull = 0, pointer = null, pokes = [], thinkFrom = null;
 let awakeUntil = 0, wokeAt = -9999, listening = false, armedUntil = 0;
@@ -266,7 +297,7 @@ function frame(t) {
   if (listening || t < armedUntil) name = 'listening';
   if (t - wokeAt < 1200) name = 'shocked';
   // booting up: flicker on, eyes pop open, look left, look right, happy blink
-  const boot = t - bootAt;
+  const boot = (t - bootAt) / 1.75;   // boot animation speed: higher = slower
   if (boot < BOOT) name = boot < 2150 ? 'neutral' : boot < 2650 ? 'curious' : 'happy';
   // little things he does on his own
   if (talking || thinking) nextIdle = t + 5000;
@@ -301,6 +332,7 @@ function frame(t) {
   if (t - wokeAt < 1200) look = { x: (t - wokeAt < 500 ? Math.sin(t / 25) * 7 : 0), y: -14 };
   if (boot < BOOT) {
     look = bootLook(boot);
+    if (boot > 870 && !chimed) { chimed = true; bootChime(); }
     if (boot > 2900 && boot < 2950) nextBlink = t;   // one happy blink at the end
     if (boot < 2850) nextBlink = Math.max(nextBlink, t + 200);
     nextIdle = t + 4000; nextGlance = t + 1500;
@@ -2189,7 +2221,6 @@ $('full').onclick = () => {
 addEventListener('online', updateWeather);
 setInterval(updateWeather, 10 * 60 * 1000);
 stayAwake(); updateWeather();
-if (!place) { showSettings(true); slide(1); }
 </script>
 </body>
 </html>
