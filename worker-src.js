@@ -21,8 +21,9 @@ const QUICK_EARS = '@cf/openai/whisper-tiny-en';   // tiny and fast: just for ca
 const NAME = /\b(robo|robbo|roboh|robow|robos|rowbo|row bo|rubo|robot|robots|rowboat|robe|roblox|robbie|ruby|rubio)\b/i;
 const HEYISH = /\b(hey|hay|hi|ok|okay|yo)\b|\b(rob|row|rub)/i;
 const VOICE = '@cf/deepgram/aura-1';   // melotts got retired nov 2026
-const VOICE2 = '@cf/deepgram/aura-2-en';   // newer, more expressive, costs 2x. set VOICE_MODEL = 2 to use it
-const voiceModel = env => String(env.VOICE_MODEL) === '2' ? VOICE2 : VOICE;
+const VOICE2 = '@cf/deepgram/aura-2-en';   // newer, more expressive, costs 2x (but lines he's said before are free)
+// default: aura 2 "apollo", an energetic, youthful guy (the old aura 1 voices sounded sad). VOICE_MODEL = 1 goes back
+const voiceModel = env => String(env.VOICE_MODEL) === '1' ? VOICE : VOICE2;
 const speakerOf = env => env.SPEAKER || (voiceModel(env) === VOICE2 ? 'apollo' : 'orion');
 const HINT = 'Hey Robo. Set a timer, wake me up, add it to my list, search for Minecraft, Adventure Time.';
 const MAX_BYTES = 10_000_000;
