@@ -2069,7 +2069,7 @@ if (KAI) {
     }
     e.preventDefault();
   }, true);   // catch keys before a text box can swallow them
-  $('curtain').addEventListener('focusin', e => { if (e.target.tagName === 'INPUT') { $('soft').firstChild.textContent = 'done'; hint('left key = done typing'); } });
+  $('curtain').addEventListener('focusin', e => { if (e.target.tagName === 'INPUT') { $('soft').firstChild.textContent = 'done'; $('hint').hidden = true; } });   // the softkey says "done", no popup covering the box
   $('curtain').addEventListener('focusout', e => { if (e.target.tagName === 'INPUT') $('soft').firstChild.textContent = 'menu'; });
 }
 
