@@ -371,7 +371,7 @@ int main(void) {
     if (online) curl_global_init(CURL_GLOBAL_DEFAULT);
 
     micbuf = (u8 *)memalign(0x1000, MICBUF_SIZE);
-    bool micOk = micbuf && R_SUCCEEDED(MICU_Init(micbuf, MICBUF_SIZE));
+    bool micOk = micbuf && R_SUCCEEDED(micInit(micbuf, MICBUF_SIZE));
     if (micOk) micSize = micGetSampleDataSize();
     rec = (s16 *)malloc(REC_MAX * 2);
 
@@ -467,7 +467,7 @@ int main(void) {
     if (netThread) { threadJoin(netThread, U64_MAX); threadFree(netThread); }
     stopVoice();
     if (ndspOk) ndspExit();
-    if (micOk) MICU_Exit();
+    if (micOk) micExit();
     if (online) { curl_global_cleanup(); socExit(); }
     free(rec); free(wav);
     C2D_TextBufDelete(tbuf);
