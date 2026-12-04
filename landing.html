@@ -26,9 +26,7 @@
   nav .links a:hover { color: var(--robo); }
 
   .hero { text-align: center; padding: 30px 0 50px; }
-  #face { width: min(340px, 80vw); height: auto; display: block; margin: 0 auto 10px; cursor: pointer; }
-  #face .eye { transition: transform .12s ease-out; }
-  #face .lid { transform-origin: top; transform-box: fill-box; }
+  #face { display: block; width: min(560px, 100%); height: clamp(220px, 42vw, 330px); border: 0; margin: 0 auto 6px; background: transparent; }
   .hero h1 { font-size: clamp(34px, 7vw, 56px); line-height: 1.1; margin: 10px 0; }
   .hero h1 { color: var(--robo); }
   .hero p { color: var(--mute); font-size: clamp(16px, 2.4vw, 19px); max-width: 560px; margin: 0 auto 26px; }
@@ -50,8 +48,7 @@
   .card p { color: var(--mute); font-size: 15px; }
   .say { margin-top: 10px; font-size: 13px; color: var(--robo); opacity: .85; }
 
-  .kai { display: grid; grid-template-columns: 1fr auto; gap: 30px; align-items: center; background: var(--card); border: 1px solid #6dffb01f; border-radius: 20px; padding: 28px; }
-  .phones { display: flex; gap: 12px; }
+  .kai { background: var(--card); border: 1px solid #6dffb01f; border-radius: 20px; padding: 28px; }
   .kai ol { margin: 14px 0 18px 20px; color: var(--mute); font-size: 15px; }
   .kai ol li { margin: 4px 0; }
   .kai .row { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -72,21 +69,10 @@
   .works { color: var(--mute); margin-top: 18px; }
   .kai p { margin-bottom: 12px; }
   .kai .small { color: var(--mute); font-size: 14px; margin: 16px 0 0; }
-  /* flip phones, opened up */
-  .flip { width: 128px; display: flex; flex-direction: column; align-items: center; }
-  .flip .lid { width: 100%; background: linear-gradient(#2a3236, #1c2326); border-radius: 22px 22px 8px 8px; padding: 10px 10px 12px; box-shadow: 0 8px 20px #0007; }
-  .flip .speaker { width: 34px; height: 4px; border-radius: 4px; background: #0b0f10; margin: 0 auto 8px; }
-  .flip .scr { background: #000; border-radius: 4px; padding: 3px; }
-  .flip .scr img { width: 100%; display: block; border-radius: 2px; }
-  .flip .hinge { width: 86%; height: 12px; background: linear-gradient(#11171a, #2a3236 50%, #11171a); border-radius: 6px; margin: -2px 0; position: relative; z-index: 1; }
-  .flip .base { width: 100%; background: linear-gradient(#232b2e, #171d20); border-radius: 8px 8px 24px 24px; padding: 12px 12px 18px; box-shadow: 0 10px 24px #0008; transform: perspective(300px) rotateX(14deg); transform-origin: top; }
-  .flip .nav { display: grid; grid-template-columns: 1fr 1fr 1.2fr 1fr 1fr; gap: 4px; align-items: center; margin-bottom: 8px; }
-  .flip .nav i { height: 9px; border-radius: 3px; background: #3a4448; }
-  .flip .nav i.ok { height: 20px; border-radius: 50%; background: #4a5559; box-shadow: inset 0 0 0 2px #2b3336; }
-  .flip .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-  .flip .keys b { font: 600 9px ui-monospace, monospace; color: #c9d6d1; background: #3a4448; border-radius: 6px; padding: 3px 0; text-align: center; }
-  .phones .flip:nth-child(2) { transform: translateY(22px); }
-  @media (max-width: 680px) { .kai { grid-template-columns: 1fr; } .phones { justify-content: center; } nav .links a.hide { display: none; } }
+  .badge { position: relative; display: inline-block; margin: 4px 0 16px; }
+  .badge img { width: 200px; height: auto; display: block; background: #fff; border-radius: 12px; }
+  .badge span { position: absolute; top: -8px; right: -10px; font-size: 12px; background: #ffcf5c; color: #05090b; border-radius: 99px; padding: .15em .6em; font-weight: 700; }
+
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -98,15 +84,7 @@
 
 <main id="top">
   <section class="hero">
-    <svg id="face" viewBox="0 0 340 220" role="img" aria-label="robo's face">
-      <g class="eye" id="eyes">
-        <path id="eyeL" d="M85 120 V95 a30 30 0 0 1 60 0 V120 Z" fill="#6dffb0"/>
-        <path id="eyeR" d="M195 120 V95 a30 30 0 0 1 60 0 V120 Z" fill="#6dffb0"/>
-        <rect class="lid" id="lidL" x="80" y="58" width="70" height="66" fill="#05090b" transform="scale(1,0)"/>
-        <rect class="lid" id="lidR" x="190" y="58" width="70" height="66" fill="#05090b" transform="scale(1,0)"/>
-      </g>
-      <path id="mouth" d="M148 160 q22 18 44 0" stroke="#6dffb0" stroke-width="7" fill="none" stroke-linecap="round"/>
-    </svg>
+    <iframe id="face" src="/?face" title="robo's face" scrolling="no"></iframe>
     <h1>robo</h1>
     <p>a robot face you can talk to. it runs in your browser, nothing to install.</p>
     <a class="btn" href="/">talk to robo</a>
@@ -130,15 +108,12 @@
     <div class="kai">
       <div>
         <p>robo works on kaios 4 flip phones. he's being tested on the kaistore right now so he's not up yet.</p>
+        <div class="badge"><img src="/pics/kaistore-badge.png" alt="Download on the KaiStore" width="400" height="136"><span class="mono">soon</span></div>
         <p>if you know how to sideload apps you can grab the zip. it updates itself when it's online.</p>
         <div class="row">
           <a class="btn" href="/kai/robo-kaios.zip" download>download zip</a>
         </div>
         <p class="small">controls: center key to talk, left key for the menu, right key for config.</p>
-      </div>
-      <div class="phones">
-        <div class="flip"><div class="lid"><div class="speaker"></div><div class="scr"><img src="/pics/screenshot-1-face.png" alt="robo on a kaios flip phone" width="240" height="320"></div></div><div class="hinge"></div><div class="base"><div class="nav"><i></i><i></i><i class="ok"></i><i></i><i></i></div><div class="keys"><b>1</b><b>2</b><b>3</b><b>4</b><b>5</b><b>6</b><b>7</b><b>8</b><b>9</b><b>*</b><b>0</b><b>#</b></div></div></div>
-        <div class="flip"><div class="lid"><div class="speaker"></div><div class="scr"><img src="/pics/screenshot-2-answer.png" alt="robo answering a question" width="240" height="320"></div></div><div class="hinge"></div><div class="base"><div class="nav"><i></i><i></i><i class="ok"></i><i></i><i></i></div><div class="keys"><b>1</b><b>2</b><b>3</b><b>4</b><b>5</b><b>6</b><b>7</b><b>8</b><b>9</b><b>*</b><b>0</b><b>#</b></div></div></div>
       </div>
     </div>
   </section>
@@ -149,41 +124,11 @@
 </footer>
 
 <script>
-  // eyes follow your mouse / finger
-  const eyes = document.getElementById('eyes'), face = document.getElementById('face');
-  function look(x, y) {
-    const r = face.getBoundingClientRect();
-    const dx = Math.max(-1, Math.min(1, (x - (r.left + r.width / 2)) / (window.innerWidth / 2)));
-    const dy = Math.max(-1, Math.min(1, (y - (r.top + r.height / 2)) / (window.innerHeight / 2)));
-    eyes.setAttribute('transform', `translate(${dx * 14} ${dy * 9})`);
-  }
-  addEventListener('mousemove', e => look(e.clientX, e.clientY));
-  addEventListener('touchmove', e => look(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
-
-  // blinking
-  const lids = [document.getElementById('lidL'), document.getElementById('lidR')];
-  function blink(twice) {
-    lids.forEach(l => l.animate([{ transform: 'scale(1,0)' }, { transform: 'scale(1,1)' }, { transform: 'scale(1,0)' }], { duration: 180, iterations: twice ? 2 : 1 }));
-  }
-  (function loop() { setTimeout(() => { blink(Math.random() < .2); loop(); }, 2200 + Math.random() * 3200); })();
-
-  // poke him: happy squint
-  const mouth = document.getElementById('mouth');
-  face.addEventListener('click', () => {
-    mouth.setAttribute('d', 'M140 152 q30 32 60 0');
-    blink(true);
-    setTimeout(() => mouth.setAttribute('d', 'M148 160 q22 18 44 0'), 900);
-  });
-
   // live status: is he awake or recharging?
   const dot = document.getElementById('dot'), stat = document.getElementById('stat');
-  function sleepy() {
-    lids.forEach(l => l.setAttribute('transform', 'scale(1,.55)'));
-    mouth.setAttribute('d', 'M155 162 h30');
-  }
   fetch('/api/tags', { cache: 'no-store' }).then(r => r.json()).then(j => {
     if (j.tired) {
-      dot.className = 'dot nap'; sleepy();
+      dot.className = 'dot nap';
       const back = j.back ? new Date(j.back) : null;
       stat.textContent = back ? `recharging, back around ${back.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'recharging, back soon';
     } else { dot.className = 'dot on'; stat.textContent = 'robo is awake'; }

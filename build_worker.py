@@ -47,7 +47,7 @@ self.addEventListener('fetch', e => {
          '/kai/start.js': ('text/javascript; charset=utf-8', "if ('serviceWorker' in navigator) navigator.serviceWorker.register('/kai/sw.js', { scope: '/kai/' }).catch(() => {});\n")}
 files['/kai/index.html'] = (files['/kai/index.html'][0], files['/kai/index.html'][1].replace('<script src="app.js" defer></script>', '<script src="app.js" defer></script><script src="start.js" defer></script>'))
 pics = {f'/kai/icons/robo_{n}.png': base64.b64encode((kai / 'icons' / f'robo_{n}.png').read_bytes()).decode() for n in (56, 112)}
-for shot in ('screenshot-1-face', 'screenshot-2-answer'):   # for the landing page
+for shot in ('kaistore-badge',):   # for the landing page
     pics[f'/pics/{shot}.png'] = base64.b64encode(Path(f'kai-assets/{shot}.png').read_bytes()).decode()
 subprocess.run([sys.executable, 'build_kaios.py'], check=True, capture_output=True)   # put the normal (ally) zip back
 filed = json.loads(json.dumps(man)); filed['start_url'] = CLOUD + filed['start_url']; filed['scope'] = CLOUD + filed['scope']
