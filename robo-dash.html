@@ -770,12 +770,13 @@ function backAt() {
 }
 const sleepyLine = () => freshOne(["I'm all out of brain power for today. I'll be back around " + backAt() + "!", "My brain needs a recharge. Catch you around " + backAt() + "!", "Yawn... I used up all my thinking for today. Back around " + backAt() + "."]);
 let tiredUntil = 0;
-function tiredOut() {
+function tiredOut(quiet) {   // quiet: he found out by himself (no one asked anything), so he just dozes off
   const was = recharging();
   const back = new Date(); back.setUTCHours(24, 0, 0, 0);
   rechargeUntil = back.getTime() + 20000;   // a little after midnight utc, when the free ai resets
   try { localStorage.setItem('roboRecharge', rechargeUntil); } catch (e) {}
   showRecharge();
+  if (quiet) return;
   if (!was) say(sleepyLine(), 'sleepy');   // he says it once, then dozes off
   else hint('recharging until ' + backAt() + ' 😴');
 }
@@ -810,6 +811,12 @@ async function backNotice() {
   } catch (e) {}
   try { new Notification(title, { body, icon }); } catch (e) {}
 }
+// is the cloud already out of free ai? (free check). if so he's asleep before anyone talks to him
+async function checkTired() {
+  if (!onCloud() || recharging() || document.hidden) return;
+  try { const got = await (await fetch(api('/api/tags'), { cache: 'no-store' })).json(); if (got.tired) tiredOut(true); } catch (e) {}
+}
+setInterval(checkTired, 60000);
 // check every so often: when the free ai is back, he wakes up with the power-on
 setInterval(() => {
   if (rechargeUntil && !recharging()) {
@@ -2377,7 +2384,7 @@ async function startUp() {
   if (seen) {
     $('bootbar').remove(); bootAt = performance.now();
     if (served && !useFree()) clipFor('Yeah?').catch(() => {});
-    updateWeather();
+    updateWeather(); checkTired();
     return;
   }
   const fill = $('bootfill'), msg = $('bootmsg'), pct = $('bootpct');
@@ -2398,7 +2405,10 @@ async function startUp() {
   await step(52, 'connecting to brain', async () => {
     if (!served) return 'offline mode';
     const r = await fetch(ollama('/api/tags'));
-    return r.ok ? 'ok' : 'brain offline';
+    if (!r.ok) return 'brain offline';
+    const got = await r.json().catch(() => ({}));
+    if (got.tired && onCloud()) { tiredOut(true); return 'recharging 😴'; }
+    return 'ok';
   });
   await step(74, 'warming up voice', async () => { if (!served) return ''; if (useFree()) return 'free voice'; await clipFor('Yeah?'); return 'ok'; });
   await step(91, place ? 'checking weather' : 'no city, skipping weather', async () => { if (place) await updateWeather(); return ''; });
