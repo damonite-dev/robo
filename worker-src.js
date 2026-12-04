@@ -79,9 +79,16 @@ const TIRED_KEY = new Request('https://robo-state.cache/tired');
 function markTired(ctx) {
   const reset = new Date(); reset.setUTCHours(24, 0, 0, 0);
   const secs = Math.max(60, Math.round((reset - Date.now()) / 1000));
-  ctx.waitUntil(caches.default.put(TIRED_KEY, new Response('1', { headers: { 'Cache-Control': 'max-age=' + secs } })).catch(() => {}));
+  ctx.waitUntil(caches.default.put(TIRED_KEY, new Response(String(reset.getTime()), { headers: { 'Cache-Control': 'max-age=' + secs } })).catch(() => {}));
 }
-const isTired = async () => { try { return !!(await caches.default.match(TIRED_KEY)); } catch (e) { return false; } };
+// when the free ai comes back (ms), or 0 if it's fine right now
+async function tiredUntil() {
+  try {
+    const hit = await caches.default.match(TIRED_KEY); if (!hit) return 0;
+    const back = Number(await hit.text()) || 0;
+    return back > Date.now() ? back : 0;   // never trust an old note past its reset time
+  } catch (e) { return 0; }
+}
 
 // ---------- web search (duckduckgo's plain html page) ----------
 function searchWords(text) {
@@ -358,7 +365,7 @@ export default {
     }
     // everything else is robo's brain. if you set a ROBO_KEY secret, only people with the key can use it
     if (env.ROBO_KEY && !sameKey(request.headers.get('X-Robo-Key') || '', env.ROBO_KEY)) return reply({ error: 'wrong robo key' }, 401);
-    if (request.method === 'GET' && path === '/api/tags') return reply({ models: [{ name: 'llama-cloud' }], tired: await isTired() });   // free check, no ai used
+    if (request.method === 'GET' && path === '/api/tags') { const back = await tiredUntil(); return reply({ models: [{ name: 'llama-cloud' }], tired: !!back, back }); }   // free check, no ai used
     if (request.method !== 'POST') return reply({}, 404);
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BYTES) return reply({}, 413);
     const slow = await tooMuch(request, env, path, url);
