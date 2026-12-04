@@ -6,6 +6,7 @@ const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifes
 const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
 const LANDING = __LANDING__;  // robo's landing page (/about)
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
+const PDZIP = __PDZIP__;      // robo for playdate (Robo.pdx zipped), for sideloading. '' = not built
 const DS3 = __DS3__;          // the newest 3ds app (robo.3dsx, gzipped) + its build number. the 3ds checks /3ds/version and updates itself
 const AURA1 = ['orion', 'arcas', 'perseus', 'orpheus', 'helios', 'zeus', 'angus', 'asteria', 'luna', 'stella', 'athena', 'hera'];
 const AURA2 = ['apollo', 'odysseus', 'orion', 'arcas', 'aries', 'hermes', 'atlas', 'mars', 'jupiter', 'orpheus', 'zeus', 'draco', 'hyperion', 'janus', 'neptune', 'pluto', 'saturn',
@@ -402,6 +403,7 @@ export default {
         catch (e) { return reply({ voice_problem: e.message }, 500); }
       }
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
+      if (path === '/pd/robo-playdate.zip') return PDZIP ? new Response(fromB64(PDZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-playdate.zip"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
       if (path === '/kai/robo-kaios.zip') return new Response(fromB64(KAIZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-kaios.zip"', 'Cache-Control': 'max-age=3600' } });
       if (path === '/3ds/version') return new Response(String(DS3.build || 0), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } });
       if (path === '/3ds/robo.3dsx') {

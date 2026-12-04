@@ -47,7 +47,7 @@ self.addEventListener('fetch', e => {
          '/kai/start.js': ('text/javascript; charset=utf-8', "if ('serviceWorker' in navigator) navigator.serviceWorker.register('/kai/sw.js', { scope: '/kai/' }).catch(() => {});\n")}
 files['/kai/index.html'] = (files['/kai/index.html'][0], files['/kai/index.html'][1].replace('<script src="app.js" defer></script>', '<script src="app.js" defer></script><script src="start.js" defer></script>'))
 pics = {f'/kai/icons/robo_{n}.png': base64.b64encode((kai / 'icons' / f'robo_{n}.png').read_bytes()).decode() for n in (56, 112)}
-for shot in ('kaistore-badge',):   # for the landing page
+for shot in ('kaistore-badge', 'playdate-badge'):   # for the landing page
     pics[f'/pics/{shot}.png'] = base64.b64encode(Path(f'kai-assets/{shot}.png').read_bytes()).decode()
 subprocess.run([sys.executable, 'build_kaios.py'], check=True, capture_output=True)   # put the normal (ally) zip back
 filed = json.loads(json.dumps(man)); filed['start_url'] = CLOUD + filed['start_url']; filed['scope'] = CLOUD + filed['scope']
@@ -60,8 +60,31 @@ ds3 = {'build': 0, 'gz': ''}
 if Path('3ds/robo.3dsx').exists() and Path('3ds/robo.build').exists():
     ds3 = {'build': int(Path('3ds/robo.build').read_text().strip()), 'gz': base64.b64encode(gzip.compress(Path('3ds/robo.3dsx').read_bytes(), 9, mtime=0)).decode()}
     print('packed 3ds build', ds3['build'], len(ds3['gz']) // 1024, 'KB')
-else: print('no 3ds build found, the 3ds app has nothing to update to')
+else:   # no local 3ds build (it's gitignored): keep the one already packed in robo-worker.js, so building on another pc doesn't drop it
+    import re
+    old = re.search(r'^const DS3 = (\{.*?\});', Path('robo-worker.js').read_text() if Path('robo-worker.js').exists() else '', re.M)
+    if old: ds3 = json.loads(old.group(1))
+    print('no local 3ds build, kept packed build', ds3['build']) if ds3['build'] else print('no 3ds build found, the 3ds app has nothing to update to')
 assert src.count('__DS3__') == 1; src = src.replace('__DS3__', json.dumps(ds3))
+# the playdate app, zipped for sideloading (play.date/account/sideload). builds Robo.pdx with pdc if the sdk
+# is where it lives on the ally, otherwise uses whatever Robo.pdx is here. no build = no download
+import io, os, zipfile
+sdk = Path(os.environ.get('PLAYDATE_SDK_PATH', Path.home() / 'OneDrive' / 'Documents' / 'PlaydateSDK'))
+pdc = sdk / 'bin' / ('pdc.exe' if os.name == 'nt' else 'pdc')
+if pdc.exists():
+    subprocess.run([str(pdc), 'playdate/source', 'Robo.pdx'], check=True, env={**os.environ, 'PLAYDATE_SDK_PATH': str(sdk)})
+pdzip = ''
+if Path('Robo.pdx').is_dir():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(Path('Robo.pdx').rglob('*')):
+            if f.is_file():
+                info = zipfile.ZipInfo(f.as_posix(), (2026, 1, 1, 0, 0, 0)); info.compress_type = zipfile.ZIP_DEFLATED
+                z.writestr(info, f.read_bytes())
+    pdzip = base64.b64encode(buf.getvalue()).decode()
+    print('packed playdate zip', len(buf.getvalue()) // 1024, 'KB')
+else: print('no Robo.pdx found, /pd/robo-playdate.zip will 404')
+assert src.count('__PDZIP__') == 1; src = src.replace('__PDZIP__', json.dumps(pdzip))
 for name, value in {'__LANDING__': Path('landing.html').read_text(), '__KAIZIP__': base64.b64encode(Path('robo-kaios-launcher.zip').read_bytes()).decode()}.items():
     assert src.count(name) == 1; src = src.replace(name, json.dumps(value))
 assert src.count('__KAI__') == 1 and src.count('__KAIPICS__') == 1
