@@ -34,6 +34,7 @@ The full system prompt lives in `robo-dash.html` (search `You are Robo`). The Pl
 - `build_kaios.py` / `build_launcher.py`: KaiOS app builds. KaiOS needs all JS in `app.js` (strict CSP, no inline scripts). The launcher app's service worker grabs the newest Robo from the cloud (`/kai/`), so KaiOS updates itself.
 - `playdate/`: Robo for Playdate (Lua). Hold A to talk, crank slow = happy, crank fast = dizzy, B = stop talking.
 - `3ds/`: Robo for modded 3DS (C, libctru + citro2d + curl). Top screen face, bottom screen text. Hold A to talk, B stop, Y voice on/off, circle pad moves his eyes, touch = poke. Build with devkitPro: `make` in `3ds/` (needs `3ds-dev 3ds-curl 3ds-mbedtls 3ds-zlib`). Voice needs `/3ds/dspfirm.cdc` (DSP1).
+  - **3DS updates itself from the worker.** `make` stamps each build (`3ds/robo.build`, `ROBO_BUILD`). `build_worker.py` packs the newest `3ds/robo.3dsx` into the worker (`/3ds/version`, `/3ds/robo.3dsx`). On launch the app compares, downloads, swaps its own .3dsx and says to reopen. So to ship a 3DS update: `make` in `3ds/`, then `python build_worker.py`, commit `robo-worker.js`, push. (On Windows run build_worker with `PYTHONUTF8=1`.)
 - `robo-server.py`: the old home/PC server. Legacy. Don't build new stuff on it.
 - `robo-dash-v*.html`, `worker-src-v*.js`: old backups. Make a new backup before big changes.
 

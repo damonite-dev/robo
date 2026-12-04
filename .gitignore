@@ -12,3 +12,4 @@ launcher-build/
 3ds/*.3dsx
 3ds/*.elf
 3ds/*.smdh
+3ds/*.build

@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include "version.h"   // ROBO_BUILD, made by the Makefile
 #include <time.h>
 
 #ifndef M_PI
@@ -197,6 +199,7 @@ static void checkJob(void *arg) {   // asleep: is he back yet? (free, uses no ai
     Buf out = { 0 };
     gotStatus = request("/api/tags", NULL, NULL, 0, NULL, &out);
     gotTired = !(gotStatus == 200 && out.data && !jsonTrue((const char *)out.data, "tired"));
+    gotBackIn = out.data ? jsonNum((const char *)out.data, "backIn") : 0;
     bufFree(&out);
     netStage = 2;
 }
@@ -207,6 +210,38 @@ static void runJob(ThreadFunc job) {
     s32 prio = 0x30; svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
     netStage = 0;
     netThread = threadCreate(job, NULL, 64 * 1024, prio - 1, -2, false);
+}
+
+// ---------- updates: the worker always has the newest robo.3dsx ----------
+// on launch: ask the cloud for its build number. newer than us? download it, swap it in for our own .3dsx,
+// and tell you to open him again. runs on its own thread so he can still talk while it downloads
+static char selfPath[256] = "sdmc:/3ds/robo.3dsx";
+static Thread updThread = NULL;
+static volatile int updState = 0;   // 0 checking, 1 downloading, 2 updated (reopen to use it), 3 nothing to do / didn't work
+static void updateJob(void *arg) {
+    (void)arg;
+    Buf v = { 0 };
+    long st = request("/3ds/version", NULL, NULL, 0, NULL, &v);
+    long long newest = st == 200 && v.data ? strtoll((const char *)v.data, NULL, 10) : 0;
+    bufFree(&v);
+    if (newest <= ROBO_BUILD) { updState = 3; return; }
+    updState = 1;
+    Buf f = { 0 };
+    st = request("/3ds/robo.3dsx", NULL, NULL, 0, NULL, &f);
+    if (st != 200 || f.len < 100000 || memcmp(f.data, "3DSX", 4)) { bufFree(&f); updState = 3; return; }   // half a download is not an app
+    char fresh[270], old[270];
+    snprintf(fresh, sizeof fresh, "%s.new", selfPath); snprintf(old, sizeof old, "%s.old", selfPath);
+    FILE *o = fopen(fresh, "wb");
+    bool ok = o && fwrite(f.data, 1, f.len, o) == f.len;
+    if (o && fclose(o)) ok = false;
+    bufFree(&f);
+    if (!ok) { remove(fresh); updState = 3; return; }
+    // swap: old out of the way, new in, old gone. if anything fails, put the old one back
+    remove(old);
+    if (rename(selfPath, old) != 0) { remove(fresh); updState = 3; return; }
+    if (rename(fresh, selfPath) != 0) { rename(old, selfPath); updState = 3; return; }
+    remove(old);
+    updState = 2;
 }
 
 // ---------- voice out ----------
@@ -293,10 +328,180 @@ static void stopListening(void) {
     runJob(askJob);
 }
 
+// ---------- face: same shapes as the website, every value glides toward its target ----------
+// w,h: eye size  wr,hr: right eye extra  lt: top lid  a: lid slant  lb: happy lower lid
+// mw: mouth width  mc: smile curve  mo: mouth open  mx: mouth shift  tilt: head tilt  ox,oy: head offset  cross: eyes closer
+enum { F_W, F_H, F_WR, F_HR, F_LT, F_A, F_LB, F_MW, F_MC, F_MO, F_MX, F_TILT, F_OX, F_OY, F_CROSS, F_X, F_Y, NF };
+static const float BASE[NF] = { 76, 100, 0, 0, 0, 0, 0, 56, 14, 0, 0, 0, 0, 0, 0, 0, 0 };
+typedef struct { signed char k; float v; } KV;
+#define END { -1, 0 }
+enum { L_NEUTRAL, L_HAPPY, L_JOY, L_SURPRISED, L_CURIOUS, L_SUSPICIOUS, L_SLEEPY, L_BORED, L_MEH, L_SIGH, L_YAWN,
+       L_LOVE, L_THINKING, L_LISTENING, L_ASLEEP, L_WINK, NLOOKS };
+static const KV LOOKS[NLOOKS][7] = {
+    [L_NEUTRAL]    = { END },
+    [L_HAPPY]      = { { F_LB, .38f }, { F_MC, 22 }, { F_MW, 66 }, END },
+    [L_JOY]        = { { F_LB, .62f }, { F_MC, 24 }, { F_MW, 74 }, { F_MO, 26 }, END },
+    [L_SURPRISED]  = { { F_W, 84 }, { F_H, 118 }, { F_MW, 26 }, { F_MC, 0 }, { F_MO, 30 }, END },
+    [L_CURIOUS]    = { { F_HR, 26 }, { F_WR, 8 }, { F_H, 90 }, { F_MW, 34 }, { F_MC, 4 }, END },
+    [L_SUSPICIOUS] = { { F_H, 84 }, { F_LT, .45f }, { F_LB, .22f }, { F_MW, 40 }, { F_MC, 0 }, END },
+    [L_SLEEPY]     = { { F_LT, .72f }, { F_MW, 24 }, { F_MC, 4 }, END },
+    [L_BORED]      = { { F_LT, .48f }, { F_MW, 46 }, { F_MC, 0 }, END },
+    [L_MEH]        = { { F_LT, .56f }, { F_LB, .08f }, { F_MW, 34 }, { F_MC, -3 }, END },
+    [L_SIGH]       = { { F_LT, .62f }, { F_MW, 30 }, { F_MC, -2 }, { F_MO, 9 }, END },
+    [L_YAWN]       = { { F_LT, .85f }, { F_MW, 40 }, { F_MC, 0 }, { F_MO, 50 }, END },
+    [L_LOVE]       = { { F_LB, .5f }, { F_H, 108 }, { F_W, 84 }, { F_MC, 24 }, { F_MW, 60 }, { F_MO, 12 }, END },
+    [L_THINKING]   = { { F_H, 84 }, { F_MW, 24 }, { F_MC, 0 }, END },
+    [L_LISTENING]  = { { F_W, 86 }, { F_H, 114 }, { F_MW, 24 }, { F_MC, 6 }, END },
+    [L_ASLEEP]     = { { F_W, 78 }, { F_H, 12 }, { F_MW, 16 }, { F_MC, 0 }, { F_MO, 8 }, END },
+    [L_WINK]       = { { F_HR, -92 }, { F_LB, .1f }, { F_MC, 22 }, { F_MW, 62 }, END },
+};
+static void apply(float *f, const KV *kv) { for (; kv->k >= 0; kv++) f[kv->k] = kv->v; }
+
+static u64 T0;
+static u64 ms(void) { return osGetTime() - T0; }   // ms since robo started (small numbers, safe as floats)
+
+static float cur[NF];
+static int emotion = -1; static u64 emotionUntil = 0;
+static void feel(int e, float howLong) { emotion = e; emotionUntil = ms() + (u64)howLong; }
+static float glanceX = 0, glanceY = 0;
+static u64 nextGlance = 0, nextBlink = 1500, nextIdle = 8000, lastActive = 0, thinkFrom = 0, lastFrame = 0;
+static s64 blinkStart = -1000;
+static bool padOn = false; static float padX = 0, padY = 0;   // circle pad = where he looks
+static u64 sleepUntil = 0, lastCheck = 0, wakeJoyAt = 0;
+static float breathe = 0;
+
+// power-on, like an old tv: a thin line of light, it splits into two eyes, they pop open,
+// he looks around, little hop, happy blink. same timing as the website
+#define BOOT        3300.0f
+#define BOOT_SPEED  1.75f      // higher = slower
+static u64 bootAt = UINT64_MAX;   // UINT64_MAX = hasn't started yet (loading bar still up)
+static bool chimed = false, faceShown = true, mouthShown = true;
+static void bootShape(float b, float *f) {
+    if (b < 620) { f[F_W] = 150; f[F_H] = 3; f[F_CROSS] = 66; f[F_MW] = 0; f[F_MC] = 0; f[F_MO] = 0; f[F_HR] = 0; f[F_WR] = 0; f[F_LT] = 0; f[F_LB] = 0; f[F_TILT] = 0; }   // one line across the middle
+    else if (b < 860)  { f[F_W] = 76; f[F_H] = 3; f[F_CROSS] = 0; f[F_MW] = 0; f[F_MC] = 0; f[F_MO] = 0; }   // splits into two
+    else if (b < 1100) { f[F_W] = 86; f[F_H] = 122; f[F_MW] = 24; f[F_MC] = 0; f[F_MO] = 28; }           // pop! eyes open
+    else if (b < 1300) { f[F_W] = 54; f[F_H] = 54; f[F_MW] = 20; f[F_MC] = 0; f[F_MO] = 0; }             // focusing...
+    else if (b < 1450) { f[F_W] = 90; f[F_H] = 106; }                                                     // ...focused
+    else if (b >= 2650 && b < 2850) f[F_OY] = -18;                                                        // little hop
+}
+static void bootLook(float b, float *x, float *y) {
+    if (b < 1450) { *x = 0; *y = -4; } else if (b < 1750) { *x = -32; *y = 2; } else if (b < 2050) { *x = 32; *y = 2; }
+    else if (b < 2250) { *x = -32; *y = 2; } else if (b < 2650) { *x = 0; *y = -16; } else { *x = 0; *y = 0; }
+}
+static void startPowerOn(u64 t) { bootAt = t; chimed = false; }
+
+// the startup chime (same notes as the website), made once as sound
+#define CHIME_LEN (VOICE_RATE * 6 / 10)
+static s16 chime[CHIME_LEN];
+static void makeChime(void) {
+    static const float notes[4] = { 392, 523, 659, 1047 };
+    for (int i = 0; i < 4; i++) {
+        int at = i * VOICE_RATE * 75 / 1000;
+        float len = i == 3 ? .35f : .12f, amp = i == 3 ? .30f : .22f;
+        for (int n = 0; n < (int)(len * VOICE_RATE) && at + n < CHIME_LEN; n++) {
+            float s = n / (float)VOICE_RATE, ph = s * notes[i];
+            float wave = i == 3 ? sinf(ph * 2 * (float)M_PI) : 4 * fabsf(ph - floorf(ph) - .5f) - 1;   // last note sine, others triangle
+            float env = s < .012f ? s / .012f : expf(-(s - .012f) / len * 6.9f);
+            int v = chime[at + n] + (int)(wave * env * amp * 32767);
+            chime[at + n] = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+        }
+    }
+}
+static void bootChime(void) { if (voiceOn && mode != TALKING) playVoice((const u8 *)chime, sizeof chime); }
+
+static void sleepText(const char *lead) {
+    u64 t = ms();
+    if (sleepUntil > t) {
+        long mins = (long)((sleepUntil - t) / 60000) + 1;
+        snprintf(text, sizeof text, "%s back in about %ldh %ldm.", lead, mins / 60, mins % 60);
+    } else snprintf(text, sizeof text, "%s back soon.", lead);
+}
+static void goToSleep(u64 t, double backIn) {
+    mode = SLEEPING; lastCheck = t;
+    sleepUntil = backIn > 0 ? t + (u64)(backIn * 1000) : 0;
+    sleepText("out of juice for today.");
+}
+// the free ai is back: power on again, then he's happy about it
+static void wakeUp(u64 t) {
+    mode = IDLE; text[0] = 0; sleepUntil = 0; emotion = -1;
+    startPowerOn(t);
+    wakeJoyAt = t + (u64)(BOOT * BOOT_SPEED);
+}
+
+// what his face should look like this frame. returns true while he's powering on
+static bool pickLook(u64 t, float *tg) {
+    if (emotion >= 0 && t > emotionUntil) emotion = -1;
+    int name = emotion >= 0 ? emotion : L_NEUTRAL;
+    if (mode == SLEEPING) name = emotion == L_SLEEPY ? L_SLEEPY : L_ASLEEP;
+    if (mode == WAITING) { name = L_THINKING; if (!thinkFrom) thinkFrom = t | 1; } else thinkFrom = 0;
+    if (mode == LISTENING) name = L_LISTENING;
+
+    float b = t >= bootAt ? (t - bootAt) / BOOT_SPEED : 0;
+    bool booting = t >= bootAt && b < BOOT;
+    if (booting) name = b < 2150 ? L_NEUTRAL : b < 2650 ? L_CURIOUS : L_HAPPY;
+
+    // little things he does on his own. the longer nobody plays with him, the more bored he gets
+    if (mode == TALKING || mode == WAITING || mode == LISTENING) nextIdle = t + 5000;
+    if (t > nextIdle) {
+        if (emotion < 0 && mode == IDLE && !padOn) {
+            static const int lonely[] = { L_BORED, L_BORED, L_MEH, L_MEH, L_SIGH, L_YAWN, L_CURIOUS, L_HAPPY };
+            static const int quiet[]  = { L_BORED, L_MEH, L_SIGH, L_YAWN, L_HAPPY, L_CURIOUS, L_SUSPICIOUS, L_WINK };
+            static const int fresh[]  = { L_HAPPY, L_CURIOUS, L_SUSPICIOUS, L_WINK, L_BORED, L_YAWN, L_JOY, L_HAPPY, L_CURIOUS };
+            u64 alone = t - lastActive;
+            const int *list = alone > 240000 ? lonely : alone > 60000 ? quiet : fresh;
+            int n = alone > 60000 ? 8 : 9;
+            int pick = list[rand() % n];
+            bool slow = pick == L_BORED || pick == L_MEH || pick == L_SIGH;
+            feel(pick, pick == L_WINK ? 450 : slow ? frand(3500, 8000) : frand(1400, 3200));
+            if (slow && frand(0, 1) < .6f) { glanceX = frand(-30, 30); glanceY = frand(4, 12); nextGlance = t + 3500; }   // stares off at nothing
+        }
+        nextIdle = t + (u64)(t - lastActive > 60000 ? frand(9000, 16000) : frand(6000, 13000));
+    }
+    if (t > nextGlance) {
+        if (frand(0, 1) < .45f) glanceX = glanceY = 0; else { glanceX = frand(-34, 34); glanceY = frand(-14, 14); }
+        if (fabsf(glanceX) > 24 && frand(0, 1) < .5f) nextBlink = t;
+        bool lazy = emotion == L_BORED || emotion == L_MEH || emotion == L_SIGH;
+        nextGlance = t + (u64)(lazy ? frand(2500, 6000) : frand(700, 3200));
+    }
+    if (t > nextBlink) { blinkStart = (s64)t; nextBlink = t + (u64)(frand(0, 1) < .18f ? 260 : frand(2200, 5500)); }
+
+    memcpy(tg, BASE, sizeof BASE);
+    apply(tg, LOOKS[name]);
+    tg[F_X] = padOn ? padX : glanceX; tg[F_Y] = padOn ? padY : glanceY;
+
+    if (booting) {
+        bootLook(b, &tg[F_X], &tg[F_Y]);
+        bootShape(b, tg);
+        if (b > 870 && !chimed) { chimed = true; bootChime(); }
+        if (b > 2900 && b < 2950) nextBlink = t;   // one happy blink at the end
+        if (b < 2850 && nextBlink < t + 200) nextBlink = t + 200;
+        nextIdle = t + 4000; nextGlance = t + 1500;
+        faceShown = !(b < 120 || (b >= 190 && b < 250) || (b >= 360 && b < 410));   // flicker while the line warms up
+        mouthShown = b >= 900;
+    } else faceShown = mouthShown = true;
+
+    if (mode == TALKING) tg[F_MO] = fminf(1, voiceLevel() * 9) * 38;
+    if (mode == LISTENING) tg[F_MO] = fminf(1, micLevel * 12) * 22;
+    if (mode == WAITING) {
+        // look up at the thought, check the other side, then squeeze eyes: hmm...
+        u64 step = (t - thinkFrom) % 4400;
+        if (step < 2000) { tg[F_X] = 28; tg[F_Y] = -22; tg[F_H] = 92; tg[F_HR] = -34; tg[F_LT] = .1f; tg[F_MX] = 22; tg[F_TILT] = -6; }
+        else if (step < 3300) { tg[F_X] = -28; tg[F_Y] = -20; tg[F_H] = 62; tg[F_HR] = 30; tg[F_LT] = .1f; tg[F_MX] = -20; tg[F_TILT] = 6; }
+        else { tg[F_X] = 0; tg[F_Y] = -4; tg[F_H] = 14; tg[F_HR] = 0; tg[F_W] = 82; tg[F_MW] = 18; tg[F_MX] = 12 + sinf(t / 90.0f) * 5; tg[F_TILT] = -3; }
+        nextBlink = t + 900;
+    }
+    if (name == L_ASLEEP) {
+        // head settles low, eyes stay shut, mouth opens a little with each slow breath
+        tg[F_X] = 0; tg[F_Y] = 18 + sinf(t / 1100.0f) * 4;
+        tg[F_MO] = 5 + (sinf(t / 1100.0f) + 1) * 6;
+        nextBlink = t + 1500;
+    }
+    return booting;
+}
+
 // ---------- drawing ----------
-static float lookX = 0, lookY = 0, lookToX = 0, lookToY = 0;
-static u64 nextGlance = 0, blinkUntil = 0, nextBlink = 2000, happyUntil = 0, sleepUntil = 0, lastCheck = 0;
-static float scale = 1;
+#define S_FACE  .85f
+#define TOP     (128 - 120 * S_FACE)   // the face is drawn in the website's coordinates, then scaled onto the top screen
 
 static void roundRect(float x, float y, float w, float h, float r, u32 col) {
     if (r * 2 > w) r = w / 2;
@@ -308,55 +513,177 @@ static void roundRect(float x, float y, float w, float h, float r, u32 col) {
     C2D_DrawCircleSolid(x + r, y + h - r, 0, r, col);
     C2D_DrawCircleSolid(x + w - r, y + h - r, 0, r, col);
 }
-static void arcDots(float cx, float cy, float r, float from, float to, float thick, u32 col) {   // degrees, 0 = up, clockwise
-    for (float a = from; a <= to; a += 3) {
-        float rad = a * (float)M_PI / 180.0f;
-        C2D_DrawCircleSolid(cx + sinf(rad) * r, cy - cosf(rad) * r, 0, thick, col);
+static void fillConvex(const float *p, int n, u32 col) {   // p = x,y pairs
+    for (int i = 1; i + 1 < n; i++)
+        C2D_DrawTriangle(p[0], p[1], col, p[2 * i], p[2 * i + 1], col, p[2 * i + 2], p[2 * i + 3], col, 0);
+}
+static float bez(float a, float b, float c, float d, float u) { float v = 1 - u; return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d; }
+
+// one eye: a rounded block, a top lid (sleepy) and a curved lower lid (happy squint)
+static void drawEye(float cx, float cy, float w, float h, float side, float blink) {
+    h = fmaxf(7, h * (1 - blink)); w *= 1 + blink * .12f;
+    float x = cx - w / 2, y = cy - h / 2;
+    roundRect(x, y, w, h, fminf(w, h) * .44f, C_ROBO);
+    if (cur[F_LT] >= .01f || fabsf(cur[F_A]) >= .01f) {
+        float mid = y + h * cur[F_LT], slant = -h * cur[F_A] * side;
+        float p[8] = { x - 8, y - 40, x + w + 8, y - 40, x + w + 8, mid + slant / 2, x - 8, mid - slant / 2 };
+        fillConvex(p, 4, C_BG);
+    }
+    if (cur[F_LB] >= .01f) {
+        float low = y + h * (1 - cur[F_LB]), p[2 * 11];
+        p[0] = x - 8; p[1] = y + h + 40;
+        for (int i = 0; i <= 8; i++) {   // curve bowed up toward the middle
+            float u = i / 8.0f, v = 1 - u;
+            p[2 + 2 * i] = v * v * (x - 8) + 2 * v * u * cx + u * u * (x + w + 8);
+            p[3 + 2 * i] = v * v * (low + 16) + 2 * v * u * (low - 20) + u * u * (low + 16);
+        }
+        p[20] = x + w + 8; p[21] = y + h + 40;
+        fillConvex(p, 11, C_BG);
     }
 }
 
-static void drawFace(void) {
-    float s = scale, cx = 200 + lookX, cy = 112 + lookY;
-    float gap = 70 * s, ew = 62 * s, eh = 82 * s;
-    bool blink = now() < blinkUntil;
-    if (mode == LISTENING) { ew *= 1.1f; eh *= 1.1f; }
-    for (int side = -1; side <= 1; side += 2) {
-        float ex = cx + side * gap;
-        if (now() < happyUntil) arcDots(ex, cy + 18 * s, 30 * s, -60, 60, 5 * s, C_ROBO);        // ^ ^
-        else if (mode == SLEEPING || blink) roundRect(ex - ew / 2, cy - 4, ew, 8, 4, C_ROBO);  // shut
-        else roundRect(ex - ew / 2, cy - eh / 2, ew, eh, ew / 2.6f, C_ROBO);
-    }
-    float mx = cx, my = cy + 66 * s;
-    if (mode == TALKING) {
-        float open = (8 + fminf(1, voiceLevel() * 9) * 22) * s;
-        C2D_DrawEllipseSolid(mx - 17 * s, my - open / 2, 0, 34 * s, open, C_ROBO);
-    } else if (mode == LISTENING) {
-        float r = (8 + fminf(1, micLevel * 12) * 8) * s;
-        C2D_DrawCircleSolid(mx, my, 0, r, C_ROBO);
-        C2D_DrawCircleSolid(mx, my, 0, r - 5 * s, C_BG);
-    } else if (mode == SLEEPING) {
-        C2D_DrawRectSolid(mx - 16 * s, my - 3, 0, 32 * s, 6, C_ROBO);
-    } else {
-        arcDots(mx, my - 26 * s, 28 * s, 140, 220, 4 * s, C_ROBO);   // smile
-    }
-    if (mode == WAITING) {
-        int up = (int)(now() / 250) % 3;
-        for (int i = 0; i < 3; i++) C2D_DrawCircleSolid(184 + i * 16, 214 - (i == up ? 6 : 0), 0, 4, C_ROBO);
+// same mouth as the website: closed = a smile curve, open = a rounded shape with a flat top
+static void drawMouth(float mx, float my) {
+    if (cur[F_MW] < 1) return;
+    float open = fmaxf(0, fminf(1, cur[F_MO] / 24));
+    float hw = cur[F_MW] / 2 * (1 - open * .25f), corner = my - cur[F_MC] / 2 * (1 - open);
+    float inset = hw * 2 / 3 * (1 - open), bend = corner + (my + cur[F_MC] * 1.2f - corner) * 2 / 3;
+    float upper = (bend - cur[F_MO] * .45f) * (1 - open) + corner * open, lower = bend + cur[F_MO] * .85f;
+    float p[2 * 20]; int n = 0;
+    for (int i = 0; i <= 10; i++, n++) { float u = i / 10.0f; p[2 * n] = bez(mx - hw, mx - hw + inset, mx + hw - inset, mx + hw, u); p[2 * n + 1] = bez(corner, upper, upper, corner, u); }
+    for (int i = 1; i <= 9; i++, n++) { float u = i / 10.0f; p[2 * n] = bez(mx + hw, mx + hw - inset, mx - hw + inset, mx - hw, u); p[2 * n + 1] = bez(corner, lower, lower, corner, u); }
+    fillConvex(p, n, C_ROBO);
+    for (int i = 0; i < n; i++) {   // thick round outline, so a closed smile still shows up as a line
+        int j = (i + 1) % n;
+        C2D_DrawLine(p[2 * i], p[2 * i + 1], C_ROBO, p[2 * j], p[2 * j + 1], C_ROBO, 10, 0);
+        C2D_DrawCircleSolid(p[2 * i], p[2 * i + 1], 0, 5, C_ROBO);
     }
 }
 
 static C2D_TextBuf tbuf;
-static void drawText(const char *str, float x, float y, float size, u32 col, bool center) {
+static void drawTextFlags(const char *str, float x, float y, float size, u32 col, u32 flags, float wrap) {
     C2D_Text t;
     C2D_TextBufClear(tbuf);
     C2D_TextParse(&t, tbuf, str);
     C2D_TextOptimize(&t);
-    u32 flags = C2D_WithColor | C2D_WordWrap | (center ? C2D_AlignCenter : 0);
-    C2D_DrawText(&t, flags, x, y, 0, size, size, col, 296.0f);
+    C2D_DrawText(&t, C2D_WithColor | flags, x, y, 0, size, size, col, wrap);
+}
+static void drawText(const char *str, float x, float y, float size, u32 col, bool center) {
+    drawTextFlags(str, x, y, size, col, C2D_WordWrap | (center ? C2D_AlignCenter : 0), 296.0f);
+}
+
+static void drawFace(u64 t) {
+    if (!faceShown) return;
+    // same transform as the website: move, scale, tilt around (200, 140)
+    C2D_ViewReset();
+    C2D_ViewTranslate(200 - 200 * S_FACE + cur[F_OX] * S_FACE, TOP + cur[F_OY] * S_FACE);
+    C2D_ViewScale(S_FACE, S_FACE);
+    C2D_ViewTranslate(200, 140); C2D_ViewRotateDegrees(cur[F_TILT]); C2D_ViewTranslate(-200, -140);
+
+    float x = 200 + cur[F_X], y = 100 + cur[F_Y] + breathe, turn = cur[F_X] / 34;
+    s64 bt = (s64)t - blinkStart;
+    float blink = bt < 70 ? bt / 70.0f : bt < 210 ? 1 - (bt - 70) / 140.0f : 0;
+    drawEye(x - 84 + cur[F_CROSS] + turn * 3, y, cur[F_W] * (1 - turn * .07f), cur[F_H] * (1 - turn * .05f), -1, blink);
+    drawEye(x + 84 - cur[F_CROSS] + turn * 3, y, (cur[F_W] + cur[F_WR]) * (1 + turn * .07f), (cur[F_H] + cur[F_HR]) * (1 + turn * .05f), 1, blink);
+    if (mouthShown) drawMouth(200 + cur[F_X] * .7f + cur[F_MX], 190 + cur[F_Y] * .5f + breathe);
+
+    if (mode == WAITING) {
+        // thought bubbles pop up one by one, getting bigger
+        static const float bx[3] = { 306, 336, 376 }, by[3] = { 34, 10, -22 }, br[3] = { 6, 10, 15 };
+        for (int i = 0; i < 3; i++) {
+            float age = (float)((t - thinkFrom) % 1800) - i * 300;
+            float pop = fmaxf(0, fminf(1, age / 200));
+            if (pop > 0) C2D_DrawCircleSolid(bx[i], by[i] + sinf(t / 250.0f - i) * 3, 0, br[i] * pop, C_ROBO);
+        }
+    } else if (mode == SLEEPING) {
+        // z z drifts up and fades
+        float p = fmodf(t / 70.0f, 30);
+        u8 a = (u8)(255 * (1 - p / 30));
+        drawTextFlags("z z", 335, 45 - p - 28, 1.0f, C2D_Color32(0x6d, 0xff, 0xb0, a), 0, 0);
+    }
+    C2D_ViewReset();
+}
+
+// ---------- the loading bar (first time ever only), then it stretches into his line of light ----------
+typedef struct { int to; const char *label; int least; } LStep;
+static const LStep LSTEPS[] = { { 9, "waking up", 380 }, { 24, "loading face", 320 }, { 52, "connecting to brain", 320 },
+                                { 74, "warming up voice", 320 }, { 100, "calibrating eyes", 480 } };
+#define NLSTEPS 5
+static bool loader = false;
+static int lstep = 0, lphase = 0;          // phase 0 = working, 1 = showing a note
+static u64 lt0 = 0, lsquashAt = 0, lpctAt = 0;
+static float ltarget = 0, lfill = 0; static int lshown = 0;
+static char lmsg[64], lnote[32];
+#define SEEN_FILE "sdmc:/3ds/robo/seen"
+
+static bool seenBefore(void) { FILE *f = fopen(SEEN_FILE, "r"); if (f) { fclose(f); return true; } return false; }
+static void markSeen(void) { mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/robo", 0777); FILE *f = fopen(SEEN_FILE, "w"); if (f) { fputs("1", f); fclose(f); } }
+
+// ---------- network jobs ----------
+enum { JOB_NONE, JOB_ASK, JOB_CHECK };
+static int jobKind = JOB_NONE; static bool jobSeen = true;
+static void startJob(ThreadFunc job, int kind) { runJob(job); jobKind = kind; jobSeen = false; }
+
+static void loaderTick(u64 t, bool online) {
+    // the % counts up like the website's
+    if (t - lpctAt > 40) { lpctAt = t; int gap = (int)ltarget - lshown; if (gap > 0) lshown += gap / 4 > 1 ? (gap + 3) / 4 : 1; }
+    lfill += (ltarget - lfill) * .18f;
+    if (lstep < NLSTEPS) {
+        const LStep *s = &LSTEPS[lstep];
+        if (lphase == 0) {
+            if (!lt0) {
+                lt0 = t; lnote[0] = 0;
+                snprintf(lmsg, sizeof lmsg, "%s...", s->label);
+                if (lstep == 2 && online) startJob(checkJob, JOB_CHECK);
+            }
+            bool done = true;
+            if (lstep == 2) {
+                if (!online) snprintf(lnote, sizeof lnote, "no wifi");
+                else if (netStage == 2) {
+                    jobSeen = true;
+                    if (gotStatus != 200) snprintf(lnote, sizeof lnote, "brain offline");
+                    else if (gotTired) { snprintf(lnote, sizeof lnote, "recharging"); goToSleep(t, gotBackIn); }
+                    else snprintf(lnote, sizeof lnote, "ok");
+                } else if (t - lt0 > 5000) snprintf(lnote, sizeof lnote, "slow, skipping");   // the answer still gets handled when it comes
+                else done = false;
+            }
+            if (lstep == 3) snprintf(lnote, sizeof lnote, ndspOk ? "ok" : "no sound");
+            if (done && t - lt0 >= (u64)s->least) {
+                ltarget = s->to;
+                if (lnote[0]) { snprintf(lmsg, sizeof lmsg, "%s \xC2\xB7 %s", s->label, lnote); lphase = 1; lt0 = t; }
+                else { lstep++; lt0 = 0; }
+            }
+        } else if (t - lt0 >= 260) { lstep++; lphase = 0; lt0 = 0; }
+        return;
+    }
+    // all done: little pause, the bar squashes into a line, then the power-on takes over
+    if (!lt0) { lt0 = t; lshown = 100; }
+    if (!lsquashAt && t - lt0 >= 250) lsquashAt = t;
+    if (lsquashAt && t - lsquashAt >= 260 && bootAt == UINT64_MAX) { startPowerOn(t); markSeen(); }
+    if (bootAt != UINT64_MAX && t - bootAt > 300) loader = false;
+}
+
+static void drawLoader(u64 t) {
+    float squash = lsquashAt ? fminf(1, (t - lsquashAt) / 350.0f) : 0;
+    float fade = bootAt != UINT64_MAX ? fmaxf(0, 1 - (t - bootAt) / 300.0f) : 1;
+    float w = 210 + 30 * squash, cy = TOP + 100 * S_FACE, x0 = 200 - w / 2;
+    u8 a = (u8)(255 * fade), textA = (u8)(255 * fade * (1 - squash));
+    // "robo", blinking
+    u8 blinkA = (u8)(textA * ((t / 250) % 2 ? .25f : .75f));
+    drawTextFlags("r  o  b  o", 200, cy - 34, .7f, C2D_Color32(0x6d, 0xff, 0xb0, blinkA), C2D_AlignCenter, 0);
+    // the bar
+    roundRect(x0, cy - 2, w, 4, 2, C2D_Color32(0x6d, 0xff, 0xb0, (u8)(0x38 * fade)));
+    float fw = squash > 0 ? w : w * lfill / 100;
+    if (fw > 1) roundRect(x0, cy - 2, fw, 4, 2, C2D_Color32(0x6d, 0xff, 0xb0, a));
+    // what it's doing + the %
+    char pct[8]; snprintf(pct, sizeof pct, "%d%%", lshown);
+    u32 dim = C2D_Color32(0x6d, 0xff, 0xb0, (u8)(textA * .7f));
+    drawTextFlags(lmsg, x0, cy + 10, .45f, dim, 0, 0);
+    drawTextFlags(pct, x0 + w, cy + 10, .45f, dim, C2D_AlignRight, 0);
 }
 
 // ---------- main ----------
-int main(void) {
+int main(int argc, char **argv) {
     gfxInitDefault();
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
     C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
@@ -365,6 +692,7 @@ int main(void) {
     C3D_RenderTarget *bot = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     tbuf = C2D_TextBufNew(4096);
     srand(time(NULL));
+    T0 = osGetTime();
 
     u32 *soc = (u32 *)memalign(0x1000, SOC_SIZE);
     bool online = soc && R_SUCCEEDED(socInit(soc, SOC_SIZE));
@@ -377,51 +705,63 @@ int main(void) {
 
     ndspOk = R_SUCCEEDED(ndspInit());
     if (ndspOk) ndspSetOutputMode(NDSP_OUTPUT_MONO);
+    makeChime();
 
     if (!online) snprintf(text, sizeof text, "can't start the internet. is wifi on?");
     else if (!micOk) snprintf(text, sizeof text, "can't open the mic");
     else if (!ndspOk) { snprintf(text, sizeof text, "no sound: dump your dsp firmware (run DSP1) so robo can talk. he can still write."); voiceOn = false; }
 
+    // where we were opened from, so an update replaces the right file
+    if (argc > 0 && argv[0] && !strncmp(argv[0], "sdmc:/", 6)) snprintf(selfPath, sizeof selfPath, "%s", argv[0]);
+    if (online) {
+        s32 prio = 0x30; svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
+        updThread = threadCreate(updateJob, NULL, 64 * 1024, prio - 1, -2, false);
+    }
+
+    // start as the thin line of light
+    memcpy(cur, BASE, sizeof cur); bootShape(0, cur);
+    if (seenBefore()) {
+        startPowerOn(0);                                      // seen the loading bar before: straight to the power-on
+        if (online) startJob(checkJob, JOB_CHECK);            // ...and quietly check if he's napping
+    } else loader = true;
+
+    static int seenStage = 0;
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown(), up = hidKeysUp();
-        u64 t = now();
+        u64 t = ms();
+        float dt = fminf(50, (float)(t - lastFrame)); lastFrame = t;
         if (down & KEY_START) break;
+        if (down) lastActive = t;
 
         // buttons
-        if ((down & KEY_A) && mode != WAITING && micOk && online) {
-            if (mode == SLEEPING) {
-                long mins = (long)((sleepUntil > t ? sleepUntil - t : 0) / 60000);
-                snprintf(text, sizeof text, "still recharging. back in about %ldh %ldm.", mins / 60, mins % 60);
-            } else startListening();
+        if ((down & KEY_A) && !loader && mode != WAITING && micOk && online) {
+            if (mode == SLEEPING) { sleepText("still recharging."); feel(L_SLEEPY, 1800); }   // cracks one eye open, then back to sleep
+            else { bootAt = 0; wakeJoyAt = 0; startListening(); }                            // skip the power-on if you're already talking to him
         }
         if (mode == LISTENING) {
             pullMic();
-            if ((up & KEY_A) || recSamples >= REC_MAX) stopListening();
+            if ((up & KEY_A) || recSamples >= REC_MAX) { stopListening(); if (mode == WAITING) { jobKind = JOB_ASK; jobSeen = false; } }
         }
         if (down & KEY_B) { stopVoice(); if (mode == TALKING) mode = IDLE; if (mode == IDLE) text[0] = 0; }
         if ((down & KEY_Y) && ndspOk) { voiceOn = !voiceOn; snprintf(text, sizeof text, voiceOn ? "voice on" : "voice off"); }
-        if (down & KEY_TOUCH) happyUntil = t + 900;   // poke
+        if ((down & KEY_TOUCH) && !loader) feel(mode == SLEEPING ? L_SLEEPY : L_JOY, mode == SLEEPING ? 1800 : 900);   // poke
 
         // answers coming back
-        static int seenStage = 0;
         if (mode == WAITING && netStage >= 1 && seenStage == 0) {
             seenStage = 1;
-            if (gotTired) {
-                mode = SLEEPING; sleepUntil = t + (u64)(gotBackIn * 1000); lastCheck = t;
-                long mins = (long)(gotBackIn / 60);
-                snprintf(text, sizeof text, "out of juice for today. back in about %ldh %ldm.", mins / 60, mins % 60);
-            } else if (gotSay[0]) {
+            if (gotTired) goToSleep(t, gotBackIn);
+            else if (gotSay[0]) {
                 snprintf(text, sizeof text, "%s", gotSay);
                 snprintf(lastQ, sizeof lastQ, "%s", gotHeard); snprintf(lastA, sizeof lastA, "%s", gotSay);
-                happyUntil = t + 900;
+                feel(L_HAPPY, 1400);
             } else if (gotStatus == 429 && gotError[0]) { mode = IDLE; snprintf(text, sizeof text, "%s", gotError); }
             else if (gotStatus == -1) { mode = IDLE; snprintf(text, sizeof text, "can't reach the internet. is wifi on?"); }
             else if (gotStatus != 200) { mode = IDLE; snprintf(text, sizeof text, "my brain glitched. try again?"); }
             else { mode = IDLE; snprintf(text, sizeof text, "didn't catch that. hold A and try again"); }
         }
         if (seenStage == 1 && netStage == 2) {
-            seenStage = 0;
+            seenStage = 0; jobSeen = true;
             if (mode == WAITING) {
                 if (voiceBuf.len && playVoice(voiceBuf.data, voiceBuf.len)) mode = TALKING;
                 else mode = IDLE;
@@ -430,41 +770,52 @@ int main(void) {
         }
         if (mode == TALKING && !voicePlaying()) { mode = IDLE; stopVoice(); }
 
-        // asleep: every 3 minutes, check if he's back (free)
-        if (mode == SLEEPING && !netBusy() && t - lastCheck > 180000) { lastCheck = t; runJob(checkJob); }
-        if (mode == SLEEPING && netThread && netStage == 2 && !gotTired && seenStage == 0 && t - lastCheck < 60000) {
-            mode = IDLE; snprintf(text, sizeof text, "I'm back! hold A to talk."); happyUntil = t + 1500;
+        // nap checks (free, no ai): on launch, and every few minutes while he's asleep
+        if (jobKind == JOB_CHECK && netStage == 2 && !jobSeen && !loader) {
+            jobSeen = true;
+            if (gotStatus == 200 && mode == SLEEPING && !gotTired) wakeUp(t);
+            else if (gotStatus == 200 && mode == IDLE && gotTired) goToSleep(t, gotBackIn);
         }
+        u64 every = sleepUntil && t > sleepUntil ? 20000 : 180000;   // past his wake time: check more often
+        if (mode == SLEEPING && !netBusy() && t - lastCheck > every) { lastCheck = t; startJob(checkJob, JOB_CHECK); }
+        if (wakeJoyAt && t >= wakeJoyAt) { wakeJoyAt = 0; feel(L_JOY, 2500); snprintf(text, sizeof text, "I'm back! Brain fully recharged."); }
 
-        // eyes: wander, blink, follow the circle pad
+        // circle pad moves his eyes
         circlePosition cp; hidCircleRead(&cp);
-        if (abs(cp.dx) > 15 || abs(cp.dy) > 15) { lookToX = cp.dx / 156.0f * 40; lookToY = -cp.dy / 156.0f * 20; nextGlance = t + 1500; }
-        else if (t > nextGlance) {
-            if (mode == WAITING) { lookToX = frand(-8, 8); lookToY = -14; }
-            else { lookToX = frand(-26, 26); lookToY = frand(-10, 8); }
-            nextGlance = t + (u64)frand(1200, 3800);
+        padOn = abs(cp.dx) > 15 || abs(cp.dy) > 15;
+        if (padOn) { padX = cp.dx / 156.0f * 34; padY = -cp.dy / 156.0f * 14; lastActive = t; }
+
+        if (loader) loaderTick(t, online);
+        float tg[NF];
+        pickLook(t, tg);
+        for (int k = 0; k < NF; k++) {
+            float tau = mode == WAITING ? 120 : (k == F_X || k == F_Y) ? 55 : 90;
+            cur[k] += (tg[k] - cur[k]) * (1 - expf(-dt / tau));
         }
-        lookX += (lookToX - lookX) * 0.15f; lookY += (lookToY - lookY) * 0.15f;
-        if (t > nextBlink) { blinkUntil = t + 130; nextBlink = t + (rand() % 5 == 0 ? 260 : (u64)frand(2200, 5200)); }
-        scale += ((mode == SLEEPING ? 0.95f : 1.0f) - scale) * 0.2f;
+        breathe = sinf(t / (mode == SLEEPING ? 1100.0f : 750.0f)) * 2.5f;
 
         // draw
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         C2D_TargetClear(top, C_BG);
         C2D_SceneBegin(top);
-        drawFace();
-        if (mode == SLEEPING) { float bob = sinf(t / 500.0f) * 3; drawText("z", 300, 50 + bob, 0.8f, C_ROBO, false); drawText("Z", 318, 28 - bob, 1.0f, C_ROBO, false); }
+        if (bootAt != UINT64_MAX) drawFace(t);
+        if (loader) drawLoader(t);
 
         C2D_TargetClear(bot, C_BG);
         C2D_SceneBegin(bot);
-        if (mode == LISTENING) drawText("listening... let go of \xEE\x80\x80 when you're done", 160, 100, 0.6f, C_DIM, true);
-        else if (text[0]) drawText(text, 160, 24, 0.7f, C_ROBO, true);
-        else if (mode == IDLE) drawText("hold \xEE\x80\x80 to talk", 160, 106, 0.7f, C_DIM, true);
-        drawText(voiceOn ? "\xEE\x80\x83 voice: on" : "\xEE\x80\x83 voice: off", 160, 216, 0.45f, C_DIM, true);
+        if (!loader) {
+            if (mode == LISTENING) drawText("listening... let go of \xEE\x80\x80 when you're done", 160, 100, 0.6f, C_DIM, true);
+            else if (text[0]) drawText(text, 160, 24, 0.7f, C_ROBO, true);
+            else if (mode == IDLE) drawText("hold \xEE\x80\x80 to talk", 160, 106, 0.7f, C_DIM, true);
+            if (updState == 1) drawText("downloading a new robo...", 160, 196, 0.45f, C_DIM, true);
+            else if (updState == 2) drawText("new robo ready! press START and open me again", 160, 196, 0.45f, C_ROBO, true);
+            drawText(voiceOn ? "\xEE\x80\x83 voice: on" : "\xEE\x80\x83 voice: off", 160, 216, 0.45f, C_DIM, true);
+        }
         C3D_FrameEnd(0);
     }
 
     if (netThread) { threadJoin(netThread, U64_MAX); threadFree(netThread); }
+    if (updThread) { threadJoin(updThread, U64_MAX); threadFree(updThread); }
     stopVoice();
     if (ndspOk) ndspExit();
     if (micOk) micExit();

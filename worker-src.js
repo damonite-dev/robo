@@ -6,6 +6,7 @@ const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifes
 const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
 const LANDING = __LANDING__;  // robo's landing page (/about)
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
+const DS3 = __DS3__;          // the newest 3ds app (robo.3dsx, gzipped) + its build number. the 3ds checks /3ds/version and updates itself
 const AURA1 = ['orion', 'arcas', 'perseus', 'orpheus', 'helios', 'zeus', 'angus', 'asteria', 'luna', 'stella', 'athena', 'hera'];
 const AURA2 = ['apollo', 'odysseus', 'orion', 'arcas', 'aries', 'hermes', 'atlas', 'mars', 'jupiter', 'orpheus', 'zeus', 'draco', 'hyperion', 'janus', 'neptune', 'pluto', 'saturn',
   'thalia', 'athena', 'luna', 'cora', 'helena', 'harmonia', 'aurora', 'iris', 'juno', 'phoebe', 'vesta', 'amalthea', 'andromeda', 'asteria', 'callista', 'cordelia', 'delia', 'electra', 'hera', 'minerva', 'ophelia', 'pandora', 'theia'];
@@ -402,6 +403,12 @@ export default {
       }
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/kai/robo-kaios.zip') return new Response(fromB64(KAIZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-kaios.zip"', 'Cache-Control': 'max-age=3600' } });
+      if (path === '/3ds/version') return new Response(String(DS3.build || 0), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } });
+      if (path === '/3ds/robo.3dsx') {
+        if (!DS3.gz) return new Response('no 3ds build packed', { status: 404 });
+        const body = new Response(fromB64(DS3.gz)).body.pipeThrough(new DecompressionStream('gzip'));
+        return new Response(body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="robo.3dsx"', 'X-Robo-Build': String(DS3.build), 'Cache-Control': 'max-age=300' } });
+      }
       if (path === '/privacy') return new Response(PRIVACY, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if (path === '/kai' || path === '/kai/') return Response.redirect(url.origin + '/kai/index.html', 302);
       if (KAI[path]) return new Response(KAI[path][1], { headers: { 'Content-Type': KAI[path][0], 'Cache-Control': 'no-cache', ...CORS } });
@@ -410,7 +417,7 @@ export default {
     }
     // everything else is robo's brain. if you set a ROBO_KEY secret, only people with the key can use it
     if (env.ROBO_KEY && !sameKey(request.headers.get('X-Robo-Key') || '', env.ROBO_KEY)) return reply({ error: 'wrong robo key' }, 401);
-    if (request.method === 'GET' && path === '/api/tags') { const back = await tiredUntil(); return reply({ models: [{ name: 'llama-cloud' }], tired: !!back, back }); }   // free check, no ai used
+    if (request.method === 'GET' && path === '/api/tags') { const back = await tiredUntil(); return reply({ models: [{ name: 'llama-cloud' }], tired: !!back, back, backIn: back ? Math.max(0, Math.round((back - Date.now()) / 1000)) : 0 }); }   // free check, no ai used
     if (request.method !== 'POST') return reply({}, 404);
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BYTES) return reply({}, 413);
     const slow = await tooMuch(request, env, path, url);
