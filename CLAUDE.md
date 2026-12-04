@@ -33,6 +33,7 @@ The full system prompt lives in `robo-dash.html` (search `You are Robo`). The Pl
 - `landing.html`: landing page, served at `/about`.
 - `build_kaios.py` / `build_launcher.py`: KaiOS app builds. KaiOS needs all JS in `app.js` (strict CSP, no inline scripts). The launcher app's service worker grabs the newest Robo from the cloud (`/kai/`), so KaiOS updates itself.
 - `playdate/`: Robo for Playdate (Lua). Hold A to talk, crank slow = happy, crank fast = dizzy, B = stop talking.
+- `3ds/`: Robo for modded 3DS (C, libctru + citro2d + curl). Top screen face, bottom screen text. Hold A to talk, B stop, Y voice on/off, circle pad moves his eyes, touch = poke. Build with devkitPro: `make` in `3ds/` (needs `3ds-dev 3ds-curl 3ds-mbedtls 3ds-zlib`). Voice needs `/3ds/dspfirm.cdc` (DSP1).
 - `robo-server.py`: the old home/PC server. Legacy. Don't build new stuff on it.
 - `robo-dash-v*.html`, `worker-src-v*.js`: old backups. Make a new backup before big changes.
 
@@ -41,7 +42,8 @@ Push to `main` on GitHub (damonite-dev/robo) and Cloudflare Workers Builds deplo
 
 ### Worker routes
 - Pages: `/` (Robo), `/about` (landing), `/privacy`, `/voices`, `/kai/*` (KaiOS app), `/kai/robo-kaios.zip`, `/pics/*`.
-- Brain: `GET /api/tags` (free; says `tired` + `back` time), `POST /api/chat` (NDJSON stream), `/transcribe` (`?wake=1` = cheap tiny model for "hey robo"), `/speak` (mp3, cached forever per line), `/play`, `/pd/ask` (Playdate: WAV in, `{heard, say}` out).
+- Brain: `GET /api/tags` (free; says `tired` + `back` time), `POST /api/chat` (NDJSON stream), `/transcribe` (`?wake=1` = cheap tiny model for "hey robo"), `/speak` (mp3, cached forever per line), `/play`, `/ask` (any device: WAV in, `{heard, say}` out, or `{tired, back, backIn}`; send `X-Robo-Device: <name>` so he knows where he lives, `X-Robo-Now` for the time, `X-Robo-Last` for the last exchange), `/pd/ask` (same, for the Playdate). `/speak?pcm=1` = raw 16-bit 16kHz mono instead of mp3 (for devices that can't decode mp3).
+- Porting Robo to a new device = draw his face + record audio + POST it to `/ask`. That's it.
 - Diagnostics: `/aitest`, `/voicetest`.
 
 ### Cloudflare Workers AI
