@@ -771,10 +771,10 @@ function backAt() {
 }
 const sleepyLine = () => freshOne(["I'm all out of brain power for today. I'll be back around " + backAt() + "!", "My brain needs a recharge. Catch you around " + backAt() + "!", "Yawn... I used up all my thinking for today. Back around " + backAt() + "."]);
 let tiredUntil = 0;
-function tiredOut(quiet) {   // quiet: he found out by himself (no one asked anything), so he just dozes off
+function tiredOut(quiet, back) {   // quiet: he found out by himself (no one asked anything), so he just dozes off. back: when the cloud says it resets
   const was = recharging();
-  const back = new Date(); back.setUTCHours(24, 0, 0, 0);
-  rechargeUntil = back.getTime() + 20000;   // a little after midnight utc, when the free ai resets
+  if (!back) { const d = new Date(); d.setUTCHours(24, 0, 0, 0); back = d.getTime(); }
+  rechargeUntil = Math.min(back, Date.now() + 24 * 3600000) + 20000;   // a little after the reset, never more than a day
   try { localStorage.setItem('roboRecharge', rechargeUntil); } catch (e) {}
   showRecharge();
   if (quiet) return;
@@ -813,20 +813,23 @@ async function backNotice() {
   try { new Notification(title, { body, icon }); } catch (e) {}
 }
 // is the cloud already out of free ai? (free check). if so he's asleep before anyone talks to him
-async function checkTired() {
-  if (!onCloud() || recharging() || document.hidden) return;
-  try { const got = await (await fetch(api('/api/tags'), { cache: 'no-store' })).json(); if (got.tired) tiredOut(true); } catch (e) {}
+async function checkTired() {   // free check. asleep or awake, the cloud has the final say
+  if (!onCloud() || document.hidden) return;
+  try {
+    const got = await (await fetch(api('/api/tags'), { cache: 'no-store' })).json();
+    if (got.tired && !recharging()) tiredOut(true, got.back);
+    else if (!got.tired && recharging()) wakeUpRecharged();   // the cloud's fine again: no reason to keep napping
+  } catch (e) {}
 }
 setInterval(checkTired, 60000);
 // check every so often: when the free ai is back, he wakes up with the power-on
-setInterval(() => {
-  if (rechargeUntil && !recharging()) {
-    rechargeUntil = 0; try { localStorage.removeItem('roboRecharge'); } catch (e) {}
-    showRecharge(); backNotice();
-    bootAt = performance.now(); booted = false; chimed = false;   // the tv power-on again
-    setTimeout(() => { feel('joy', 2500); note("I'm back! Brain fully recharged."); }, 5800);
-  }
-}, 15000);
+function wakeUpRecharged() {
+  rechargeUntil = 0; try { localStorage.removeItem('roboRecharge'); } catch (e) {}
+  showRecharge(); backNotice();
+  bootAt = performance.now(); booted = false; chimed = false;   // the tv power-on again
+  setTimeout(() => { feel('joy', 2500); note("I'm back! Brain fully recharged."); }, 5800);
+}
+setInterval(() => { if (rechargeUntil && !recharging()) wakeUpRecharged(); }, 15000);
 async function streamAnswer(messages, question) {
   const r = await limit(fetch(api('/api/chat'), { method: 'POST', body: JSON.stringify({ model: 'llama3.2', messages, stream: true }) }), 90000);
   if (!r.ok) throw new Error(r.status);
@@ -2408,7 +2411,8 @@ async function startUp() {
     const r = await fetch(ollama('/api/tags'));
     if (!r.ok) return 'brain offline';
     const got = await r.json().catch(() => ({}));
-    if (got.tired && onCloud()) { tiredOut(true); return 'recharging 😴'; }
+    if (got.tired && onCloud()) { tiredOut(true, got.back); return 'recharging 😴'; }
+    if (!got.tired && recharging()) wakeUpRecharged();
     return 'ok';
   });
   await step(74, 'warming up voice', async () => { if (!served) return ''; if (useFree()) return 'free voice'; await clipFor('Yeah?'); return 'ok'; });
