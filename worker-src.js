@@ -61,7 +61,7 @@ const GOOD = /\b(official|music video|audio|lyric video|lyrics)\b/i;
 const BROWSER = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36', 'Accept-Language': 'en-US,en;q=0.9' };
 
 // ---------- helpers ----------
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type, X-Robo-Key' };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type, X-Robo-Key, X-Robo-Now, X-Robo-Last' };
 const reply = (body, status = 200, type = 'application/json') =>
   new Response(typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body), { status, headers: { 'Content-Type': type, 'Cache-Control': 'no-store', ...CORS } });
 const toB64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
@@ -240,11 +240,37 @@ async function speak(request, env, ctx) {
   const cache = caches.default, speaker = speakerOf(env) + (voiceModel(env) === VOICE2 ? '-2' : '');
   const key = new Request('https://robo-voice.cache/' + speaker + '/' + encodeURIComponent(words.toLowerCase()));
   const old = await cache.match(key);
-  if (old) return new Response(old.body, { headers: { 'Content-Type': 'audio/mpeg', ...CORS } });
+  if (old) return new Response(await old.arrayBuffer(), { headers: { 'Content-Type': 'audio/mpeg', ...CORS } });   // whole thing at once: the playdate needs a real Content-Length
   const fresh = await voice(env, words);
   const bytes = await fresh.arrayBuffer();
   ctx.waitUntil(cache.put(key, new Response(bytes, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=2592000' } })));
   return new Response(bytes, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', ...CORS } });
+}
+
+// ---------- playdate robo: one trip. send the recording, get back what you said + what he says ----------
+const PD_PROMPT = 'You are Robo, a chill, kind and cheerful little robot buddy who lives on a Playdate, a tiny yellow handheld with a crank. Talk like a friendly, down-to-earth buddy: relaxed, warm and natural. Never do robot jokes, beeps, or talk about circuits or being charged. If asked for a joke, tell one real, complete, well-known clean joke with its punchline. Keep every answer to one or two short sentences, under 30 words, in plain text, no emoji. You think of yourself as a robot, never as a program, software, model or AI assistant. You were made by the user (with help from an AI called Claude). You can search the web: results are added below when a question needs them, so never say you have no internet access. If you are not sure, say so. Never pretend you did an action like playing a song or setting a timer.';
+async function playdateAsk(request, env, ctx) {
+  const audio = new Uint8Array(await request.arrayBuffer());
+  if (audio.length < 2000 || audio.length > MAX_BYTES) return reply({ heard: '', say: '' });
+  const asleep = await tiredUntil(); if (asleep) return reply({ tired: true, back: asleep });   // already out for today: don't even try
+  let heard = '';
+  try { heard = String((await env.AI.run(EARS, { audio: toB64(audio), task: 'transcribe', language: 'en', vad_filter: true, initial_prompt: HINT, condition_on_previous_text: false, beam_size: 3 })).text || '').trim(); }
+  catch (e) { if (OUT.test(e.message)) { markTired(ctx); return reply({ tired: true, back: await tiredUntil() }); } throw e; }
+  const weird = (heard.match(/[^\x00-\x7F’‘“”—–…éèáíóúñü]/g) || []).length;
+  if (weird > 1 || /^(thanks? (you )?for watching|thank you|you|bye|please subscribe.*|subtitles by.*)?$/i.test(heard.replace(/[\s.!?,]+$/, ''))) return reply({ heard: '', say: '' });
+  const now = String(request.headers.get('X-Robo-Now') || '').slice(0, 40);
+  const before = [];   // the last thing he said, so "what?" and follow-ups make sense
+  try { const last = JSON.parse(decodeURIComponent(request.headers.get('X-Robo-Last') || '') || 'null'); if (last && last.q && last.a) before.push({ role: 'user', content: String(last.q).slice(0, 300) }, { role: 'assistant', content: String(last.a).slice(0, 300) }); } catch (e) {}
+  const messages = [{ role: 'system', content: PD_PROMPT + (now ? ' Right now it is ' + now + ' for the user.' : '') }, ...before, { role: 'user', content: heard }];
+  const found = await addSearch({ messages });
+  let say;
+  try { say = said(await think(env, messages, false)); }
+  catch (e) { if (OUT.test(e.message)) { markTired(ctx); return reply({ heard, tired: true, back: await tiredUntil() }); } throw e; }
+  if (NO_NET.test(say)) say = await rescue(env, messages, found);
+  say = say.replace(/\s+/g, ' ').trim();
+  const two = say.match(/^(.*?[.!?])(\s+.*?[.!?])?(\s|$)/);   // two sentences max, like the face does
+  if (two) say = (two[1] + (two[2] || '')).trim();
+  return reply({ heard, say });
 }
 
 // ---------- songs: find it on youtube, the phone opens it ----------
@@ -300,7 +326,7 @@ async function play(request) {
 // ---------- spam guard: nobody (or no bot) can burn the whole day's free ai ----------
 // every request costs points. LIMITER (wrangler.jsonc) = points per person per minute, DAILY = per person per day.
 // you skip all of it: set the OWNER_KEY secret in cloudflare, then open robo once as /?key=yourkey
-const COST = { '/api/chat': 6, '/speak': 3, '/transcribe': 2, '/play': 2 };
+const COST = { '/api/chat': 6, '/speak': 3, '/transcribe': 2, '/play': 2, '/pd/ask': 8 };
 const DAILY = 200;   // about 20 voiced chats per person per day (the whole free day is ~10,000 neurons)
 const BREAK = "I need a little break. Try again in a minute.";
 const TIRED = "I've talked a lot today. Let's chat again tomorrow!";
@@ -388,6 +414,7 @@ export default {
     if (slow) return slow;
     try {
       if (path === '/api/chat') return await chat(request, env, ctx);
+      if (path === '/pd/ask') return await playdateAsk(request, env, ctx);
       if (path === '/transcribe') return await transcribe(request, env, url.searchParams.get('wake') === '1');
       if (path === '/speak') return await speak(request, env, ctx);
       if (path === '/play') return await play(request);
