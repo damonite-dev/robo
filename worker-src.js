@@ -74,6 +74,14 @@ function sameKey(a, b) {   // compares without leaking how much matched
 
 
 const OUT = /limit|quota|neuron|4006/i;
+// once the free ai runs out, remember it until it resets (midnight utc), so robo can already be asleep when people open him
+const TIRED_KEY = new Request('https://robo-state.cache/tired');
+function markTired(ctx) {
+  const reset = new Date(); reset.setUTCHours(24, 0, 0, 0);
+  const secs = Math.max(60, Math.round((reset - Date.now()) / 1000));
+  ctx.waitUntil(caches.default.put(TIRED_KEY, new Response('1', { headers: { 'Cache-Control': 'max-age=' + secs } })).catch(() => {}));
+}
+const isTired = async () => { try { return !!(await caches.default.match(TIRED_KEY)); } catch (e) { return false; } };
 
 // ---------- web search (duckduckgo's plain html page) ----------
 function searchWords(text) {
@@ -132,7 +140,7 @@ async function chat(request, env, ctx) {
   if (!ask.stream) {
     let text;
     try { text = said(await think(env, messages, false)); }
-    catch (e) { if (OUT.test(e.message)) return reply({ message: { role: 'assistant', content: '' }, tired: true }); throw e; }
+    catch (e) { if (OUT.test(e.message)) { markTired(ctx); return reply({ message: { role: 'assistant', content: '' }, tired: true }); } throw e; }
     if (NO_NET.test(text)) text = await rescue(env, messages, found);
     return reply({ message: { role: 'assistant', content: text } });
   }
@@ -176,6 +184,7 @@ async function chat(request, env, ctx) {
       if (!checked && held) await put({ t: NO_NET.test(held) ? await rescue(env, messages, found) : held });
     } catch (e) {
       console.log('brain problem:', e.message);
+      if (OUT.test(e.message)) markTired(ctx);
       await put(OUT.test(e.message) ? { tired: true } : { t: "My brain glitched. Try again?" });   // tired = the day's free ai is used up; robo says it his own way
     }
     await put({ done: true });
@@ -349,7 +358,7 @@ export default {
     }
     // everything else is robo's brain. if you set a ROBO_KEY secret, only people with the key can use it
     if (env.ROBO_KEY && !sameKey(request.headers.get('X-Robo-Key') || '', env.ROBO_KEY)) return reply({ error: 'wrong robo key' }, 401);
-    if (request.method === 'GET' && path === '/api/tags') return reply({ models: [{ name: 'llama-cloud' }] });
+    if (request.method === 'GET' && path === '/api/tags') return reply({ models: [{ name: 'llama-cloud' }], tired: await isTired() });   // free check, no ai used
     if (request.method !== 'POST') return reply({}, 404);
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BYTES) return reply({}, 413);
     const slow = await tooMuch(request, env, path, url);
@@ -364,6 +373,7 @@ export default {
     } catch (e) {
       console.log(path, 'problem:', e.message);
       const tired = OUT.test(e.message);
+      if (tired) markTired(ctx);
       return reply({ detail: String(e.message).slice(0, 300), error: tired ? 'out of brain power for today' : 'robo glitched', tired, text: '' }, tired ? 429 : 500);
     }
     return reply({}, 404);
