@@ -6,3 +6,9 @@ robo-pass.txt
 .wrangler/
 node_modules/
 launcher-build/
+*.pdx/
+.sentry-native/
+3ds/build/
+3ds/*.3dsx
+3ds/*.elf
+3ds/*.smdh
