@@ -73,7 +73,7 @@ function sameKey(a, b) {   // compares without leaking how much matched
 }
 
 
-const OUT = /limit|quota|neuron|4006/i;
+const OUT = /4006|daily free allocation|neurons? (limit|allocation|quota)|used up your/i;   // only the real 'out of free ai today' error (was too broad: any 'limit' error looked like it)
 // once the free ai runs out, remember it until it resets (midnight utc), so robo can already be asleep when people open him
 const TIRED_KEY = new Request('https://robo-state.cache/tired');
 function markTired(ctx) {
@@ -335,6 +335,18 @@ export default {
       if (path === '/' || path === '/robo-dash.html') return new Response(PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/manifest.webmanifest') return new Response(MANIFEST, { headers: { 'Content-Type': 'application/manifest+json' } });
       if (path === '/sw.js') return new Response(SW, { headers: { 'Content-Type': 'text/javascript' } });
+      if (path === '/aitest') {
+        const key = new Request('https://robo-state.cache/aitest'), hit = await caches.default.match(key);
+        if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        const out = { has_ai_binding: !!env.AI, time: new Date().toISOString() };
+        for (const [name, model, input] of [['brain', SMALL_BRAIN, { messages: [{ role: 'user', content: 'Say hi in one word.' }], max_tokens: 5 }]]) {
+          try { const r = await env.AI.run(model, input); out[name] = 'ok: ' + String(said(r)).slice(0, 40); }
+          catch (e) { out[name] = 'ERROR: ' + String(e && e.message || e).slice(0, 400); out[name + '_counts_as_tired'] = OUT.test(String(e && e.message)); }
+        }
+        const body = JSON.stringify(out, null, 2);
+        ctx.waitUntil(caches.default.put(key, new Response(body, { headers: { 'Cache-Control': 'max-age=60' } })));
+        return new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
       if (path === '/voices') return new Response(VOICES_PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/voicetest' && url.searchParams.get('speaker')) {   // the voice picker: one sample per voice
         const speaker = url.searchParams.get('speaker'), old = url.searchParams.get('model') === '1';
