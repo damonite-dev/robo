@@ -668,7 +668,8 @@ function hush() { spoken++; cap = null; if (voiceOut) { voiceOut.disconnect(); v
 // real voice made by the pc. returns false if it can't, so he mumbles instead
 const PITCH = 1.0;         // higher = faster and squeakier. 1 = the voice exactly as it comes
 // cloud robo: the cloud voices come out quiet and kinda sleepy, so: louder (with a limiter so it doesn't crackle) and a tiny bit perkier
-const onCloud = () => location.hostname.endsWith('.workers.dev') || (KAI && /\.workers\.dev/.test(aiHost));
+const CLOUD_PAGE = false;   // build_worker.py flips this: the page cloud robo serves, on any address (workers.dev, robo.damonite.com...)
+const onCloud = () => CLOUD_PAGE || location.hostname.endsWith('.workers.dev') || (KAI && /^https:/.test(aiHost));
 const rate = () => KAI ? 1 : onCloud() ? 1.07 : PITCH;
 let bus = null;
 function voiceBus() {

@@ -8,6 +8,8 @@ src = Path('worker-src.js').read_text()
 page = Path('robo-dash.html').read_text()
 assert page.count('<form id="brain">') == 1
 page = page.replace('<form id="brain">', '<form id="brain" hidden>')   # cloud robo: no custom server box
+assert page.count('const CLOUD_PAGE = false;') == 1
+page = page.replace('const CLOUD_PAGE = false;', 'const CLOUD_PAGE = true;')   # knows it's cloud robo on any address (like robo.damonite.com)
 for name, value in {'__PAGE__': page, '__MANIFEST__': srv.MANIFEST.decode(), '__SW__': srv.WORKER.decode()}.items():
     assert src.count(name) == 1; src = src.replace(name, json.dumps(value))
 src = src.replace('__ICONS__', json.dumps(icons))
