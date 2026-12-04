@@ -3,7 +3,9 @@
 const PAGE = __PAGE__;
 const ICONS = __ICONS__;
 const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifest
-const KAIPICS = __KAIPICS__;  // its icons
+const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
+const LANDING = __LANDING__;  // robo's landing page (/about)
+const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
 const AURA1 = ['orion', 'arcas', 'perseus', 'orpheus', 'helios', 'zeus', 'angus', 'asteria', 'luna', 'stella', 'athena', 'hera'];
 const AURA2 = ['apollo', 'odysseus', 'orion', 'arcas', 'aries', 'hermes', 'atlas', 'mars', 'jupiter', 'orpheus', 'zeus', 'draco', 'hyperion', 'janus', 'neptune', 'pluto', 'saturn',
   'thalia', 'athena', 'luna', 'cora', 'helena', 'harmonia', 'aurora', 'iris', 'juno', 'phoebe', 'vesta', 'amalthea', 'andromeda', 'asteria', 'callista', 'cordelia', 'delia', 'electra', 'hera', 'minerva', 'ophelia', 'pandora', 'theia'];
@@ -369,6 +371,8 @@ export default {
         }
         catch (e) { return reply({ voice_problem: e.message }, 500); }
       }
+      if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
+      if (path === '/kai/robo-kaios.zip') return new Response(fromB64(KAIZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-kaios.zip"', 'Cache-Control': 'max-age=3600' } });
       if (path === '/privacy') return new Response(PRIVACY, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if (path === '/kai' || path === '/kai/') return Response.redirect(url.origin + '/kai/index.html', 302);
       if (KAI[path]) return new Response(KAI[path][1], { headers: { 'Content-Type': KAI[path][0], 'Cache-Control': 'no-cache', ...CORS } });
