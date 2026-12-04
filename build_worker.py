@@ -1,5 +1,5 @@
 # makes robo-worker.js (robo in the cloud) from worker-src.js + robo-dash.html
-import base64, importlib.util, json, subprocess, sys
+import base64, gzip, importlib.util, json, subprocess, sys
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('robo_server', 'robo-server.py')
 srv = importlib.util.module_from_spec(spec); spec.loader.exec_module(srv)
@@ -55,6 +55,13 @@ for i in filed['icons']: i['src'] = CLOUD + i['src']
 Path('pwa').mkdir(exist_ok=True); Path('pwa/manifest.webmanifest').write_text(json.dumps(filed, indent=2))
 # the landing page (/about) + the self-updating kaios zip people can sideload
 subprocess.run([sys.executable, 'build_launcher.py'], check=True, capture_output=True)
+# the 3ds app: whatever `make` in 3ds/ built last, so the 3ds can update itself from here. no build = nothing to update to
+ds3 = {'build': 0, 'gz': ''}
+if Path('3ds/robo.3dsx').exists() and Path('3ds/robo.build').exists():
+    ds3 = {'build': int(Path('3ds/robo.build').read_text().strip()), 'gz': base64.b64encode(gzip.compress(Path('3ds/robo.3dsx').read_bytes(), 9, mtime=0)).decode()}
+    print('packed 3ds build', ds3['build'], len(ds3['gz']) // 1024, 'KB')
+else: print('no 3ds build found, the 3ds app has nothing to update to')
+assert src.count('__DS3__') == 1; src = src.replace('__DS3__', json.dumps(ds3))
 for name, value in {'__LANDING__': Path('landing.html').read_text(), '__KAIZIP__': base64.b64encode(Path('robo-kaios-launcher.zip').read_bytes()).decode()}.items():
     assert src.count(name) == 1; src = src.replace(name, json.dumps(value))
 assert src.count('__KAI__') == 1 and src.count('__KAIPICS__') == 1
