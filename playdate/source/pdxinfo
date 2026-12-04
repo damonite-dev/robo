@@ -1,0 +1,7 @@
+name=Robo
+author=damonite
+description=your little robot buddy. hold A to talk, crank to pet him.
+bundleID=com.damonite.robo
+version=1.0
+buildNumber=1
+imagePath=launcher
