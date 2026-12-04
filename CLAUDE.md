@@ -1,0 +1,66 @@
+# Robo: read this first
+
+## Who you're working with
+- Be chill, not professional. Call them "bro". They're fine with honest criticism, so say it straight.
+- Short answers. Don't over-explain. They move fast and jump between ideas.
+- They make stuff for old computers, flip phones and the web: Robo, Cherrystone (a tiny browser-based OS, cherrystone.damonite.com), and damonite.com.
+
+## What Robo is
+Robo is a friendly robot face you can talk to. Mint green (`#6dffb0`) eyes and smile on a near-black background (`#05090b`).
+
+His personality (keep this, everywhere he runs):
+- A chill, kind, cheerful little robot buddy. Talks like a relaxed friend at school.
+- He is a **robot**, never "a program", "software", "a model" or "an AI assistant".
+- Honest that he's not alive, and fine with it. No claiming real feelings.
+- No robot jokes, no beeps, no talk about circuits or being charged.
+- One or two short sentences, under ~35 words. Plain text, no emoji.
+- Jokes: one real, complete, clean joke with the punchline. That's it.
+- Never pretends he did something (played a song, changed a setting) — the app does those.
+- Made by the user, with help from an AI called Claude.
+
+The full system prompt lives in `robo-dash.html` (search `You are Robo`). The Playdate one is `PD_PROMPT` in `worker-src.js`. If you change his personality, change both.
+
+### Rules the user set (don't break these)
+- **Cloud only.** Never add a fallback to the PC/home server. The user said: never switch to the PC version, the cloud one is better.
+- **Disco mode is a secret.** No button, no menu item, don't mention it on any page. It only turns on by saying it.
+- Save credits wherever possible (see below). Out of credits should look like Robo taking a nap, not an error.
+- The landing page and any text should sound like a person wrote it: lowercase, plain, short. No cheesy marketing lines, no "AI-sounding" copy. Flat design: no shadows, glows, or fancy cards.
+
+## How it's built
+- `robo-dash.html`: Robo's whole face/app (one big HTML file). Flags at the top: `KAI` (KaiOS build), `CLOUD_PAGE` (cloud build), `FACE_ONLY` (`?face` = just the face, no talking/mic/menus, used on the landing page).
+- `worker-src.js`: the Cloudflare Worker source (his brain, ears, voice, pages).
+- `build_worker.py`: builds `robo-worker.js` from `worker-src.js` + `robo-dash.html` + `landing.html` + KaiOS files. **Always run it after editing those, and commit `robo-worker.js` too.** Then `node --check robo-worker.js`.
+- `landing.html`: landing page, served at `/about`.
+- `build_kaios.py` / `build_launcher.py`: KaiOS app builds. KaiOS needs all JS in `app.js` (strict CSP, no inline scripts). The launcher app's service worker grabs the newest Robo from the cloud (`/kai/`), so KaiOS updates itself.
+- `playdate/`: Robo for Playdate (Lua). Hold A to talk, crank slow = happy, crank fast = dizzy, B = stop talking.
+- `robo-server.py`: the old home/PC server. Legacy. Don't build new stuff on it.
+- `robo-dash-v*.html`, `worker-src-v*.js`: old backups. Make a new backup before big changes.
+
+### Deploying
+Push to `main` on GitHub (damonite-dev/robo) and Cloudflare Workers Builds deploys it in about a minute. Addresses: https://robo.damonite.com and https://robo.damianthegenius.workers.dev (same worker).
+
+### Worker routes
+- Pages: `/` (Robo), `/about` (landing), `/privacy`, `/voices`, `/kai/*` (KaiOS app), `/kai/robo-kaios.zip`, `/pics/*`.
+- Brain: `GET /api/tags` (free; says `tired` + `back` time), `POST /api/chat` (NDJSON stream), `/transcribe` (`?wake=1` = cheap tiny model for "hey robo"), `/speak` (mp3, cached forever per line), `/play`, `/pd/ask` (Playdate: WAV in, `{heard, say}` out).
+- Diagnostics: `/aitest`, `/voicetest`.
+
+### Cloudflare Workers AI
+- Brain: llama-3.1-8b-instruct-fp8-fast (falls back to llama-3.2-3b). Ears: whisper-large-v3-turbo (+ whisper-tiny-en for wake checks). Voice: Deepgram aura-2-en, speaker `odysseus` (the user picked it).
+- Free tier: 10k neurons/day, resets 00:00 UTC (4pm Pacific). Out of credits = error `4006` → worker remembers "tired" until reset → Robo naps with a "back around 4:00 PM" card and a notify-me button.
+- Credit savers already in place: free device voice by default where it sounds good, voice cache, max_tokens 80 / two sentences, cheap wake-word checks.
+- Spam guard: per-IP rate limit (LIMITER binding) + daily points per IP (`DAILY`, `COST`). Owner bypasses with the `OWNER_KEY` secret via the `X-Robo-Key` header.
+
+## Secrets: never commit or print
+`OWNER_KEY`, `ROBO_KEY`, the robo key, any API keys, phone IMEIs. They live in Cloudflare secrets / the user's head, not the repo.
+
+## Playdate build (Windows, on the Ally)
+The SDK is in OneDrive Documents, so `pdc` isn't on PATH and can't find CoreLibs by itself:
+```
+$env:PLAYDATE_SDK_PATH = "$HOME\OneDrive\Documents\PlaydateSDK"
+& "$env:PLAYDATE_SDK_PATH\bin\pdc.exe" playdate\source Robo.pdx
+& "$env:PLAYDATE_SDK_PATH\bin\PlaydateSimulator.exe" Robo.pdx
+```
+Playdate notes: `sample:save("x.wav")` writes WAV (the Playdate can't read it back, that's fine, it's uploaded). MP3 plays through `fileplayer`, not `sampleplayer`. Networking needs `playdate.network.http.new(host, 443, true, reason)` and asks the user for permission the first time. In drawText, `*` and `_` are formatting, so escape them.
+
+## KaiOS
+KaiOS 4 app, in KaiStore testing. Sideloading the launcher zip is the working path (the PWA listing installs silently fail on KaiOS 4). KaiOS won't load remote iframes inside apps.
