@@ -64,15 +64,20 @@ endif
 
 .PHONY: all clean
 
-all: $(BUILD)
+all: $(BUILD)/version.h
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+
+# every build that changes something gets a new number. the app compares it with the cloud's to update itself,
+# and build_worker.py reads robo.build to know which version it's packing into the worker
+$(BUILD)/version.h: $(foreach dir,$(SOURCES),$(wildcard $(dir)/*.c $(dir)/*.h)) Makefile $(ICON) | $(BUILD)
+	@id=$$(date +%s); echo "#define ROBO_BUILD $${id}LL" > $@; echo $$id > $(TARGET).build; echo "version $$id"
 
 $(BUILD):
 	@mkdir -p $@
 
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf
+	@rm -fr $(BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf $(TARGET).build
 
 #---------------------------------------------------------------------------------
 else
