@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>robo</title>
-<meta name="description" content="a robot face you can talk to. runs in your browser, on phones, chromebooks and kaios flip phones.">
+<meta name="description" content="a robot face you can talk to. runs in your browser, on phones, chromebooks, kaios flip phones, playdate and 3ds.">
 <meta property="og:title" content="robo">
 <meta property="og:description" content="a robot face you can talk to.">
 <meta property="og:image" content="/icon-512.png">
@@ -61,6 +61,7 @@
   .kai .small { color: var(--mute); font-size: 14px; margin: 16px 0 0; }
   .badge { position: relative; display: inline-block; margin: 4px 0 16px; }
   .badge img { width: 190px; height: auto; display: block; background: #fff; border-radius: 8px; }
+  a.badge.pd img { background: none; border-radius: 0; }
   .badge span { position: absolute; top: -8px; right: -10px; font-size: 12px; background: #ffcf5c; color: #05090b; border-radius: 99px; padding: .15em .6em; font-weight: 700; }
 
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -69,7 +70,7 @@
 <body>
 <nav>
   <a class="logo mono" href="#top"><img src="/icon-192.png" alt="">robo</a>
-  <div class="links"><a href="#kaios">kaios</a><a href="https://damonite.com">damonite</a></div>
+  <div class="links"><a href="#kaios">kaios</a><a href="#playdate">playdate</a><a href="#3ds">3ds</a><a href="https://damonite.com">damonite</a></div>
 </nav>
 
 <main id="top">
@@ -90,7 +91,7 @@
       <li>"flip a coin" / "roll a die"</li>
       <li>"tell me a joke" <span>they're not good</span></li>
     </ul>
-    <p class="works">works on chromebooks, computers, phones, and kaios flip phones.</p>
+    <p class="works">works on chromebooks, computers, phones, kaios flip phones, playdate and 3ds.</p>
   </section>
 
   <section id="kaios">
@@ -104,6 +105,40 @@
           <a class="btn" href="/kai/robo-kaios.zip" download>download zip</a>
         </div>
         <p class="small">controls: center key to talk, left key for the menu, right key for config.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="playdate">
+    <h2>playdate</h2>
+    <div class="kai">
+      <div>
+        <p>robo's on playdate too. he's not on catalog yet, so for now you sideload him.</p>
+        <a class="badge pd" href="/pd/robo-playdate.zip" download><img src="/pics/playdate-badge.png" alt="Download for Playdate" width="329" height="98"></a>
+        <ol>
+          <li>download the zip</li>
+          <li>go to <a href="https://play.date/account/sideload/">play.date/account/sideload</a> and upload it</li>
+          <li>on your playdate: settings, games, refresh. he shows up in your sideloads</li>
+        </ol>
+        <p class="small">controls: hold Ⓐ to talk, Ⓑ to stop him talking. crank slow to pet him, fast and he gets dizzy. he needs wi-fi.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="3ds">
+    <h2>3ds</h2>
+    <div class="kai">
+      <div>
+        <p>robo runs on a modded 3ds. his face is on the top screen and what he says is on the bottom. he updates himself when he's online.</p>
+        <div class="row">
+          <a class="btn" href="/3ds/robo.3dsx" download>download robo.3dsx</a>
+        </div>
+        <ol>
+          <li>put robo.3dsx in the /3ds/ folder on your sd card</li>
+          <li>open him from the homebrew launcher</li>
+          <li>for his voice, run DSP1 once. without it he still writes his answers</li>
+        </ol>
+        <p class="small">controls: hold Ⓐ to talk, Ⓑ to stop him talking, Ⓨ for voice on/off. circle pad moves his eyes, tap the bottom screen to poke him. he needs wi-fi.</p>
       </div>
     </div>
   </section>
