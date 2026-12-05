@@ -478,7 +478,7 @@
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 18px;
-    margin-top: 18px;
+    margin-top: 6px;
   }
 
   .novelty-grid section {
@@ -495,43 +495,6 @@
     flex: 1;
     padding: 18px 20px;
     border-style: dashed;
-  }
-
-  /* the weird ones: one dropdown for the odd ports */
-  details.weird {
-    margin-top: 54px;
-    font-size: 16px;
-    color: var(--text);
-  }
-
-  details.weird > summary {
-    font-size: 21px;
-    font-weight: 700;
-    list-style: none;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  details.weird > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  details.weird > summary::before {
-    content: ">";
-    color: var(--robo);
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    transition: transform 0.15s ease;
-  }
-
-  details.weird[open] > summary::before {
-    transform: rotate(90deg);
-  }
-
-  details.weird > summary small {
-    color: var(--mute);
-    font-weight: 400;
-    font-size: 14px;
   }
 
   @media (max-width: 720px) {
@@ -664,8 +627,8 @@
     </div>
   </section>
 
-  <details class="weird" id="weird">
-    <summary>the weird ones <small>kaios, playdate, 3ds, switch, vita, basic</small></summary>
+  <section id="weird">
+    <h2>the weird ones</h2>
     <div class="novelty-grid">
 
       <section id="kaios">
@@ -712,7 +675,7 @@
         </div>
       </section>
     </div>
-  </details>
+  </section>
 
   <section id="discord">
     <h2>discord</h2>
@@ -744,17 +707,6 @@
 </footer>
 
 <script>
-  // a link to one of the weird ones (like #3ds) opens the dropdown so you land on it
-  function openWeird() {
-    const t = location.hash && document.getElementById(location.hash.slice(1));
-    const box = t && t.closest('details');
-    if (!box) return;
-    box.open = true;
-    requestAnimationFrame(() => requestAnimationFrame(() => t.scrollIntoView()));   // after it's open and laid out
-  }
-  addEventListener('hashchange', openWeird);
-  openWeird();
-
   // Check if robo is awake
   const dot = document.getElementById('dot');
   const stat = document.getElementById('stat');
