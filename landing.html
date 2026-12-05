@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>robo</title>
-<meta name="description" content="a robot face you can talk to. runs in your browser, on phones, chromebooks, kaios flip phones, playdate, 3ds, switch and ps vita.">
+<meta name="description" content="a robot face you can talk to. runs in your browser, on phones, chromebooks, android, kaios flip phones, playdate, 3ds, switch and ps vita.">
 <meta property="og:title" content="robo">
 <meta property="og:description" content="a robot face you can talk to.">
 <meta property="og:image" content="/icon-512.png">
@@ -62,7 +62,7 @@
   .badge { position: relative; display: inline-block; margin: 4px 0 16px; }
   .badge img { width: 190px; height: auto; display: block; background: #fff; border-radius: 8px; }
   a.badge.pd img { background: none; border-radius: 0; }
-  a.badge.ds svg, a.badge.vita svg, a.badge.sw svg { display: block; }
+  a.badge.ds svg, a.badge.vita svg, a.badge.sw svg, a.badge.apk svg { display: block; }
   .badge span { position: absolute; top: -8px; right: -10px; font-size: 12px; background: #ffcf5c; color: #05090b; border-radius: 99px; padding: .15em .6em; font-weight: 700; }
 
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -71,7 +71,7 @@
 <body>
 <nav>
   <a class="logo mono" href="#top"><img src="/icon-192.png" alt="">robo</a>
-  <div class="links"><a href="#kaios">kaios</a><a href="#playdate">playdate</a><a href="#3ds">3ds</a><a href="#switch">switch</a><a href="#vita">vita</a><a href="https://damonite.com">damonite</a></div>
+  <div class="links"><a href="#android">android</a><a href="#kaios">kaios</a><a href="#playdate">playdate</a><a href="#3ds">3ds</a><a href="#switch">switch</a><a href="#vita">vita</a><a href="https://damonite.com">damonite</a></div>
 </nav>
 
 <main id="top">
@@ -92,7 +92,31 @@
       <li>"flip a coin" / "roll a die"</li>
       <li>"tell me a joke" <span>they're not good</span></li>
     </ul>
-    <p class="works">works on chromebooks, computers, phones, kaios flip phones, playdate, 3ds, switch and ps vita.</p>
+    <p class="works">works on chromebooks, computers, phones, android, kaios flip phones, playdate, 3ds, switch and ps vita.</p>
+  </section>
+
+  <section id="android">
+    <h2>android</h2>
+    <div class="kai">
+      <div>
+        <p>robo has an android app. it's his website full screen with the mic hooked up, so it's always the newest robo. not on the play store, so you sideload it.</p>
+        <a class="badge apk" href="/android/robo.apk" download aria-label="Download for Android"><svg viewBox="0 0 330 98" width="190" role="img" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="327" height="95" rx="14" fill="#000" stroke="#a6a6a6" stroke-width="3"/>
+            <rect x="34" y="14" width="38" height="70" rx="7" fill="none" stroke="#fff" stroke-width="4"/>
+            <rect x="40" y="22" width="26" height="50" fill="#6dffb0"/>
+            <circle cx="53" cy="78" r="2.5" fill="#fff"/>
+            <text x="100" y="40" fill="#fff" font-family="system-ui, sans-serif" font-size="17" font-weight="700" letter-spacing="1">DOWNLOAD FOR</text>
+            <text x="98" y="82" fill="#fff" font-family="system-ui, sans-serif" font-size="33" font-weight="800">ANDROID</text>
+            <text x="282" y="80" fill="#a6a6a6" font-family="system-ui, sans-serif" font-size="15">apk</text>
+          </svg></a>
+        <ol>
+          <li>open this page on your phone and tap the badge</li>
+          <li>open robo.apk. if it asks, let your browser install apps</li>
+          <li>open robo and let him use the mic</li>
+        </ol>
+        <p class="small">on iphone just use the website, add it to your home screen from the share menu.</p>
+      </div>
+    </div>
   </section>
 
   <section id="kaios">
