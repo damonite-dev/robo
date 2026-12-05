@@ -337,8 +337,12 @@ async function play(request) {
 // you skip all of it: set the OWNER_KEY secret in cloudflare, then open robo once as /?key=yourkey
 const COST = { '/api/chat': 6, '/speak': 3, '/transcribe': 2, '/play': 2, '/pd/ask': 8, '/ask': 8 };
 const DAILY = 200;   // about 20 voiced chats per person per day (the whole free day is ~10,000 neurons)
-const BREAK = "I need a little break. Try again in a minute.";
-const TIRED = "I've talked a lot today. Let's chat again tomorrow!";
+// these get shown to people, so they say plainly it's a limit and when it ends
+const BREAK = "Too many messages too fast. That's a speed limit, wait a minute and try again.";
+function dailyLimit() {   // resets at midnight utc, when the cache key's date changes
+  const left = Math.ceil((Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1) - Date.now()) / 3600000);
+  return "You hit today's chat limit (about 20 chats per person, so the free brain lasts for everyone). It resets in " + (left <= 1 ? 'under an hour.' : 'about ' + left + ' hours.');
+}
 async function tooMuch(request, env, path, url) {
   if (env.OWNER_KEY && sameKey(request.headers.get('X-Robo-Key') || '', env.OWNER_KEY)) return null;   // the boss
   let cost = COST[path] || 1;
@@ -352,15 +356,82 @@ async function tooMuch(request, env, path, url) {
     const day = new Date().toISOString().slice(0, 10), key = new Request('https://robo-limit.cache/' + day + '/' + encodeURIComponent(who));
     try {
       const old = await caches.default.match(key), used = old ? Number(await old.text()) || 0 : 0;
-      if (used + cost > DAILY) why = TIRED;
+      if (used + cost > DAILY) why = dailyLimit();
       else await caches.default.put(key, new Response(String(used + cost), { headers: { 'Cache-Control': 'max-age=90000' } }));
     } catch (e) {}
   }
   if (!why) return null;
-  console.log('slowing down', who, path, why === TIRED ? 'daily' : 'minute');
+  console.log('slowing down', who, path, why === BREAK ? 'minute' : 'daily');
   // chat answers come back as robo talking, so he says it nicely instead of breaking
   if (path === '/api/chat') return reply(JSON.stringify({ t: why }) + '\n' + JSON.stringify({ done: true }) + '\n', 200, 'application/x-ndjson');
   return reply({ error: why, text: '' }, 429);
+}
+
+// ---------- robo basic: plain html. no javascript, no css, no cookies. for old computers, game consoles, e-readers, text browsers ----------
+// ask with a normal form post, the answer comes back as a new page. the last question + answer ride along in hidden fields so follow-ups work.
+const BASIC_PICS = __BASICPICS__;   // basic/*.gif: his face as little animated gifs (made by basic/faces.py)
+const escHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function basicPage({ face = 'idle', say = '', you = '', note = '', lq = '', la = '' }) {
+  const field = (n, v) => `<input type="hidden" name="${n}" value="${escHtml(v)}">`;
+  return `<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
+<html><head><title>robo</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body bgcolor="#05090b" text="#6dffb0" link="#6dffb0" vlink="#6dffb0" alink="#ffffff">
+<center>
+<img src="/basic/${face}.gif" width="240" height="150" alt="${face === 'asleep' ? '[robo is asleep]' : '[robo]'}"><br>
+<p><font size="+1">${say ? escHtml(say) : note ? '' : "hi, I'm robo. ask me anything."}</font></p>
+${note ? `<p><font color="#9bb8ad">${escHtml(note)}</font></p>` : ''}
+${you ? `<p><font size="-1" color="#9bb8ad">you said: ${escHtml(you)}</font></p>` : ''}
+<form method="post" action="/basic">
+<input type="text" name="q" size="26" maxlength="300">${lq && la ? field('lq', lq) + field('la', la) : ''}
+<input type="submit" value="ask">
+</form>
+${say ? `<p><font size="-1"><a href="/basic/voice.mp3?t=${encodeURIComponent(say)}">hear him say it (mp3)</a></font></p>` : ''}
+<p><font size="-1" color="#9bb8ad">robo basic: just html, so it works on old computers and anything with a browser.<br>
+<a href="/">full robo</a> | <a href="/about">about</a></font></p>
+</center>
+</body></html>`;
+}
+async function basic(request, env, ctx, url, path) {
+  const html = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  const pic = path.match(/^\/basic\/(\w+)\.gif$/);
+  if (pic && BASIC_PICS[pic[1]]) return new Response(fromB64(BASIC_PICS[pic[1]]), { headers: { 'Content-Type': 'image/gif', 'Cache-Control': 'max-age=86400' } });
+  if (path === '/basic/voice.mp3') {   // a plain link to his voice: old pcs hand it to their media player
+    const text = String(url.searchParams.get('t') || '').trim().slice(0, 600);
+    if (!text) return html(basicPage({}), 404);
+    const slow = await tooMuch(request, env, '/speak', url);
+    if (slow) return html(basicPage({ face: 'meh', note: (await slow.json()).error }), 429);
+    try {
+      const r = await speak(new Request(url.origin + '/speak', { method: 'POST', body: JSON.stringify({ text }) }), env, ctx, false);
+      if (r.status !== 200) throw new Error('voice said ' + r.status);
+      return new Response(r.body, { headers: { 'Content-Type': 'audio/mpeg', 'Content-Disposition': 'inline; filename="robo.mp3"', 'Cache-Control': 'max-age=86400' } });
+    } catch (e) { return html(basicPage({ face: 'meh', note: "couldn't make his voice right now. the words still work." }), 500); }
+  }
+  if (path !== '/basic' && path !== '/basic/') return html(basicPage({ note: "nothing here. ask him something instead." }), 404);
+  if (request.method !== 'POST') return html(basicPage({}));
+  const form = new URLSearchParams(await request.text().catch(() => ''));
+  const q = String(form.get('q') || '').trim().slice(0, 300), lq = String(form.get('lq') || '').slice(0, 300), la = String(form.get('la') || '').slice(0, 300);
+  if (!q) return html(basicPage({ lq, la }));
+  const slow = await tooMuch(request, env, '/ask', url);
+  if (slow) return html(basicPage({ face: 'meh', note: (await slow.json()).error, you: q, lq, la }));
+  let now = '';   // no javascript = no clock, so use the timezone cloudflare guesses from where they are
+  try { now = new Intl.DateTimeFormat('en-US', { timeZone: (request.cf && request.cf.timezone) || 'UTC', weekday: 'long', month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date()); } catch (e) {}
+  const headers = { 'Content-Type': 'application/json', 'X-Robo-Device': 'simple web page for old computers and basic browsers', 'X-Robo-Now': now };
+  if (lq && la) headers['X-Robo-Last'] = encodeURIComponent(JSON.stringify({ q: lq, a: la }));
+  let got;
+  try { got = await (await playdateAsk(new Request(url.origin + '/ask', { method: 'POST', headers, body: JSON.stringify({ text: q }) }), env, ctx)).json(); }
+  catch (e) {
+    if (OUT.test(e.message)) { markTired(ctx); got = { tired: true, backIn: Math.max(0, Math.round(((await tiredUntil()) - Date.now()) / 1000)) }; }
+    else { console.log('basic problem:', e.message); return html(basicPage({ face: 'meh', note: 'my brain glitched. try again?', you: q, lq, la }), 500); }
+  }
+  if (got.tired) {
+    const h = Math.round((got.backIn || 0) / 3600);
+    return html(basicPage({ face: 'asleep', note: 'out of juice for today (the free brain ran out for everyone). back ' + (h >= 1 ? 'in about ' + h + (h === 1 ? ' hour.' : ' hours.') : 'soon.'), you: q }));
+  }
+  if (!got.say) return html(basicPage({ face: 'meh', note: "didn't get that. try again?", you: q, lq, la }));
+  return html(basicPage({ face: 'happy', say: got.say, you: q, lq: q, la: got.say }));
 }
 
 // ---------- the door ----------
@@ -368,6 +439,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url), path = url.pathname;
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (path === '/basic' || path.startsWith('/basic/')) return await basic(request, env, ctx, url, path);
     if (request.method === 'GET') {
       if (path === '/' || path === '/robo-dash.html') return new Response(PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/manifest.webmanifest') return new Response(MANIFEST, { headers: { 'Content-Type': 'application/manifest+json' } });
