@@ -28,3 +28,6 @@ change stuff, run `python build_worker.py`, push. cloudflare deploys `robo-worke
 - `ROBO_KEY`: secret, makes robo private
 
 _auto-deploys from github via cloudflare workers builds._
+
+## port him
+want robo on your weird device? see [PORTING.md](PORTING.md).
