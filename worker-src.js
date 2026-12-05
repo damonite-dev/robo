@@ -6,7 +6,8 @@ const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifes
 const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
 const LANDING = __LANDING__;
 const NOTFOUND = __NOTFOUND__;   // 404.html: the page of blocks for links that go nowhere
-const EMBED_JS = __EMBED__;   // embed.js: put robo on any website
+const EMBED_JS = __EMBED__;
+const TERMS = __TERMS__;   // terms.html: terms of use (alexa's store listing links it)   // embed.js: put robo on any website
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
 const APK = __APK__;          // robo for android (android/robo.apk, base64), for sideloading. '' = not built
 const PDZIP = __PDZIP__;      // robo for playdate (Robo.pdx zipped), for sideloading. '' = not built
@@ -726,6 +727,7 @@ export default {
       if (path === '/weather') return await deviceWeather(url);
       if (path === '/alexa/voice.mp3') return await alexaVoice(request, env, ctx, url);
       if (path === '/discord/setup') return await discordSetup(url, env);   // the homebrew ports' clock line (free, no ai)
+      if (path === '/terms' || path === '/terms.html') return new Response(TERMS, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if (path === '/privacy') return new Response(PRIVACY, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if (path === '/kai' || path === '/kai/') return Response.redirect(url.origin + '/kai/index.html', 302);
       if (KAI[path]) return new Response(KAI[path][1], { headers: { 'Content-Type': KAI[path][0], 'Cache-Control': 'no-cache', ...CORS } });

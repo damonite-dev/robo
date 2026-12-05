@@ -105,7 +105,7 @@ else:
     print('no local apk, kept the packed one' if apk else 'no android apk, /android/robo.apk will 404')
 assert src.count('__APK__') == 1; src = src.replace('__APK__', json.dumps(apk))
 assert src.count('__PDZIP__') == 1; src = src.replace('__PDZIP__', json.dumps(pdzip))
-for name, value in {'__LANDING__': Path('landing.html').read_text(), '__NOTFOUND__': Path('404.html').read_text(), '__EMBED__': Path('embed.js').read_text(), '__KAIZIP__': base64.b64encode(Path('robo-kaios-launcher.zip').read_bytes()).decode()}.items():
+for name, value in {'__LANDING__': Path('landing.html').read_text(), '__NOTFOUND__': Path('404.html').read_text(), '__EMBED__': Path('embed.js').read_text(), '__TERMS__': Path('terms.html').read_text(), '__KAIZIP__': base64.b64encode(Path('robo-kaios-launcher.zip').read_bytes()).decode()}.items():
     assert src.count(name) == 1; src = src.replace(name, json.dumps(value))
 assert src.count('__KAI__') == 1 and src.count('__KAIPICS__') == 1
 src = src.replace('__KAI__', json.dumps(files)).replace('__KAIPICS__', json.dumps(pics))
