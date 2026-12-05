@@ -23,3 +23,7 @@ vita/*.velf
 vita/eboot.bin
 vita/param.sfo
 vita/*.vpk
+android/build/
+android/*.apk
+*.jks
+android/*.idsig
