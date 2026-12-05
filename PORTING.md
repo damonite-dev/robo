@@ -102,3 +102,5 @@ curl -X POST https://robo.damonite.com/ask -H "Content-Type: audio/wav" -H "X-Ro
 | Android | apk | `android/` |
 
 made a port? open a pull request with your folder and add it to this table. tell us what it runs on, how to build it, and what the fun button does 👀
+
+robo is MIT licensed (see `LICENSE`), so go wild. just keep the license file in your port.
