@@ -7,7 +7,7 @@ const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
 const LANDING = __LANDING__;  // robo's landing page (/about)
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
 const PDZIP = __PDZIP__;      // robo for playdate (Robo.pdx zipped), for sideloading. '' = not built
-const DS3 = __DS3__;          // the newest 3ds app (robo.3dsx, gzipped) + its build number. the 3ds checks /3ds/version and updates itself
+const APPS = __APPS__;        // the newest homebrew apps (gzipped) + their build numbers: { '3ds': {file, build, gz}, switch: ... }. each checks /<device>/version and updates itself
 const AURA1 = ['orion', 'arcas', 'perseus', 'orpheus', 'helios', 'zeus', 'angus', 'asteria', 'luna', 'stella', 'athena', 'hera'];
 const AURA2 = ['apollo', 'odysseus', 'orion', 'arcas', 'aries', 'hermes', 'atlas', 'mars', 'jupiter', 'orpheus', 'zeus', 'draco', 'hyperion', 'janus', 'neptune', 'pluto', 'saturn',
   'thalia', 'athena', 'luna', 'cora', 'helena', 'harmonia', 'aurora', 'iris', 'juno', 'phoebe', 'vesta', 'amalthea', 'andromeda', 'asteria', 'callista', 'cordelia', 'delia', 'electra', 'hera', 'minerva', 'ophelia', 'pandora', 'theia'];
@@ -405,11 +405,11 @@ export default {
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/pd/robo-playdate.zip') return PDZIP ? new Response(fromB64(PDZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-playdate.zip"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
       if (path === '/kai/robo-kaios.zip') return new Response(fromB64(KAIZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-kaios.zip"', 'Cache-Control': 'max-age=3600' } });
-      if (path === '/3ds/version') return new Response(String(DS3.build || 0), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } });
-      if (path === '/3ds/robo.3dsx') {
-        if (!DS3.gz) return new Response('no 3ds build packed', { status: 404 });
-        const body = new Response(fromB64(DS3.gz)).body.pipeThrough(new DecompressionStream('gzip'));
-        return new Response(body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="robo.3dsx"', 'X-Robo-Build': String(DS3.build), 'Cache-Control': 'max-age=300' } });
+      const app = APPS[path.split('/')[1]];
+      if (app && path === '/' + path.split('/')[1] + '/version') return new Response(String(app.build || 0), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } });
+      if (app && path === '/' + path.split('/')[1] + '/' + app.file) {
+        const body = new Response(fromB64(app.gz)).body.pipeThrough(new DecompressionStream('gzip'));
+        return new Response(body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${app.file}"`, 'X-Robo-Build': String(app.build), 'Cache-Control': 'max-age=300' } });
       }
       if (path === '/privacy') return new Response(PRIVACY, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if (path === '/kai' || path === '/kai/') return Response.redirect(url.origin + '/kai/index.html', 302);

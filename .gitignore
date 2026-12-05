@@ -13,3 +13,13 @@ launcher-build/
 3ds/*.elf
 3ds/*.smdh
 3ds/*.build
+switch/build/
+switch/*.nro
+switch/*.nacp
+switch/*.elf
+switch/*.build
+vita/*.elf
+vita/*.velf
+vita/eboot.bin
+vita/param.sfo
+vita/*.vpk
