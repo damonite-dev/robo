@@ -1,6 +1,9 @@
 -- robo on the playdate
 -- hold A to talk. crank to pet him (too fast and he gets dizzy). B shuts him up.
+-- menu button: voice, eye style, weather city (the clock and weather show under him)
 import "CoreLibs/graphics"
+import "CoreLibs/keyboard"
+import "CoreLibs/timer"
 
 local pd <const> = playdate
 local gfx <const> = pd.graphics
@@ -15,10 +18,19 @@ pd.display.setRefreshRate(30)
 gfx.setBackgroundColor(gfx.kColorBlack)
 
 -- ---------- settings (system menu) ----------
+-- the playdate only allows 3 items, so: voice, eyes, city
+local STYLES <const> = { classic = { 1, 1, .44 }, round = { .92, .74, .5 }, tall = { .74, 1.18, .44 }, wide = { 1.32, .62, .44 }, pixel = { 1, 1, .06 } }
+local STYLE_NAMES <const> = { "classic", "round", "tall", "wide", "pixel" }
 local saved = pd.datastore.read() or {}
 local voiceOn = saved.voice ~= false
-local function save() pd.datastore.write({ voice = voiceOn }) end
-pd.getSystemMenu():addCheckmarkMenuItem("voice", voiceOn, function(on) voiceOn = on; save() end)
+local eyes = STYLES[saved.eyes or ""] and saved.eyes or "classic"
+local city = saved.city or ""
+local function save() pd.datastore.write({ voice = voiceOn, eyes = eyes, city = city }) end
+local askCity   -- below: opens the keyboard
+local menu = pd.getSystemMenu()
+menu:addCheckmarkMenuItem("voice", voiceOn, function(on) voiceOn = on; save() end)
+menu:addOptionsMenuItem("eyes", STYLE_NAMES, eyes, function(v) eyes = v; save() end)
+menu:addMenuItem("weather", function() askCity() end)
 
 -- ---------- state ----------
 local mode = "idle"            -- idle, listening, waiting, talking, sleeping
@@ -122,7 +134,7 @@ end
 
 local function clock()
   local t = pd.getTime()
-  local days = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }
+  local days = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" }   -- playdate weekdays start on monday
   local h = t.hour % 12; if h == 0 then h = 12 end
   return string.format("%s %d/%d/%d %d:%02d %s", days[t.weekday] or "", t.month, t.day, t.year, h, t.minute, t.hour < 12 and "AM" or "PM")
 end
@@ -335,8 +347,10 @@ end
 
 -- one eye: a rounded block, a top lid (sleepy / angry / sad) and a curved lower lid (happy squint)
 local function drawEye(cx, cy, w, h, side, blink)
+  local st = STYLES[eyes]
+  w, h = w * st[1], h * st[2]
   h = math.max(7, h * (1 - blink)); w = w * (1 + blink * .12)
-  local x, y, r = cx - w / 2, cy - h / 2, math.min(w, h) * .44
+  local x, y, r = cx - w / 2, cy - h / 2, math.min(w, h) * st[3]
   gfx.setColor(gfx.kColorWhite)
   fillShape(roundRect(x, y, w, h, r))
   gfx.setColor(gfx.kColorBlack)
@@ -455,6 +469,37 @@ local function drawFace(t)
   end
 end
 
+-- ---------- weather under his face: the worker looks it up, every 30 min ----------
+local weather, weatherAt = "", nil
+local function fetchWeather()
+  if city == "" then return end
+  weatherAt = now()
+  request("/weather?q=" .. urlencode(city), nil, nil, function(status, data)
+    local got = data and data ~= "" and json.decode(data) or nil
+    if status == 200 and got and got.line then weather = got.line:gsub("\u{B0}", ""):gsub("\u{B7}", "-")   -- the playdate font has no degree sign or dot
+    elseif status == 404 then weather = "couldn't find " .. city end
+  end)
+end
+askCity = function()
+  stopVoice()
+  pd.keyboard.show(city)
+  pd.keyboard.keyboardWillHideCallback = function(ok)
+    if not ok then return end
+    city = (pd.keyboard.text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    weather = ""
+    save()
+    fetchWeather()
+  end
+end
+
+local DAYS <const> = { "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday" }   -- playdate weekdays start on monday
+local MONTHS <const> = { "jan", "feb", "mar", "apr", "may", "june", "july", "aug", "sept", "oct", "nov", "dec" }
+local function lowerClock()   -- "4:05 pm - sat, dec 5"
+  local t = pd.getTime()
+  local h = t.hour % 12; if h == 0 then h = 12 end
+  return string.format("%d:%02d %s - %s, %s %d", h, t.minute, t.hour < 12 and "am" or "pm", (DAYS[t.weekday] or ""):sub(1, 3), MONTHS[t.month] or "", t.day)
+end
+
 local function drawWords()
   if text == "" and mode ~= "listening" then return end
   gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
@@ -465,9 +510,11 @@ local function drawWords()
 end
 
 local function drawHint(booting)
-  if booting or mode ~= "idle" or text ~= "" then return end
+  if booting or mode ~= "idle" or text ~= "" or pd.keyboard.isVisible() then return end
   gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
-  gfx.drawTextAligned("hold Ⓐ to talk", 200, 216, kTextAlignment.center)
+  if city ~= "" and now() - (weatherAt or -1e9) > 30 * 60000 then fetchWeather() end
+  gfx.drawTextAligned(lowerClock(), 200, 194, kTextAlignment.center)
+  gfx.drawTextAligned(city == "" and "hold Ⓐ to talk" or textSafe(weather ~= "" and weather or city), 200, 216, kTextAlignment.center)
   gfx.setImageDrawMode(gfx.kDrawModeCopy)
 end
 
@@ -574,11 +621,13 @@ end
 -- ---------- every frame ----------
 function pd.update()
   runLater()
+  pd.timer.updateTimers()   -- the keyboard animates with timers
   local t = now()
   local dt = math.min(50, t - lastFrame); lastFrame = t
+  local typing = pd.keyboard.isVisible()   -- the buttons belong to the keyboard
 
   -- buttons
-  if pd.buttonJustPressed(pd.kButtonA) then
+  if pd.buttonJustPressed(pd.kButtonA) and not typing then
     lastActive = t
     if mode == "sleeping" then
       text = "still recharging. back around " .. backTime() .. "."
@@ -589,7 +638,7 @@ function pd.update()
     end
   end
   if pd.buttonJustReleased(pd.kButtonA) then stopListening() end
-  if pd.buttonJustPressed(pd.kButtonB) then
+  if pd.buttonJustPressed(pd.kButtonB) and not typing then
     lastActive = t
     stopVoice()
     if mode == "talking" then mode = "idle" end
@@ -599,7 +648,7 @@ function pd.update()
   if textUntil and t > textUntil and mode == "idle" then text = ""; textUntil = nil end   -- done talking: words go away
 
   -- crank: slow = petting (happy, then love), fast = dizzy
-  local turn = math.abs(pd.getCrankChange())
+  local turn = typing and 0 or math.abs(pd.getCrankChange())
   if turn > 0 and mode ~= "sleeping" then
     lastActive = t
     spin = spin + turn * 2
