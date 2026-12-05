@@ -349,6 +349,8 @@ const sleepyTime = () => recharging();
 const nightTime = () => { const h = new Date().getHours(); return h >= 22 || h < 7; };
 function feel(name, ms) { emotion = name; emotionUntil = performance.now() + ms; }
 function restingLook() {
+  const m = /[?&]face/.test(location.search) && new URLSearchParams(location.search).get('mood');   // ?face&mood=curious: the 404 page's face
+  if (m && looks[m]) return m;
   if (sleepyTime()) return 'asleep';
   return 'neutral';
 }
