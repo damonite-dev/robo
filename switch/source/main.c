@@ -1,6 +1,6 @@
 // robo on the switch (homebrew). his face fills the screen, what he says goes under it.
 // hold A to talk (needs a headset or usb mic). B = stop talking. Y = voice on/off.
-// left stick = move his eyes. tap the screen = poke him. + = quit.
+// - = menu (voice, color, eyes, weather city, clock). left stick = move his eyes. tap the screen = poke him. + = quit.
 // drawn by hand straight into the framebuffer (no sdl/gpu), so the .nro stays small enough to update from the worker.
 #include <switch.h>
 #include <curl/curl.h>
@@ -29,7 +29,7 @@
 
 // ---------- colors (0xAARRGGBB in our head, written to the screen as RGBA bytes) ----------
 #define RGB(r, g, b) ((u32)(r) | ((u32)(g) << 8) | ((u32)(b) << 16) | 0xFF000000u)
-static const u32 C_ROBO = RGB(0x6d, 0xff, 0xb0);
+static u32 C_ROBO = RGB(0x6d, 0xff, 0xb0);   // his color: changes with the menu
 static const u32 C_BG   = RGB(0x05, 0x09, 0x0b);
 static const u32 C_DIM  = RGB(0x9b, 0xb8, 0xad);
 
@@ -38,6 +38,44 @@ static volatile int mode = IDLE;
 static char text[1024] = "";
 static u64 textUntil = 0;   // when his words hide by themselves (0 = they stay)
 static bool voiceOn = true;
+
+// ---------- settings: colors + eye styles like the website, saved on the sd card ----------
+static const char *COLOR_NAMES[] = { "green", "blue", "pink", "orange", "purple", "yellow", "white" };
+static const u32 COLOR_RGB[] = { 0x6dffb0, 0x6dd3ff, 0xff8fd1, 0xffb15c, 0xb99bff, 0xffe46d, 0xe8f0f2 };
+#define NCOLORS 7
+static const char *STYLE_NAMES[] = { "classic", "round", "tall", "wide", "pixel" };
+static const float STYLES[][3] = { { 1, 1, .44f }, { .92f, .74f, .5f }, { .74f, 1.18f, .44f }, { 1.32f, .62f, .44f }, { 1, 1, .06f } };   // width, height, roundness
+#define NSTYLES 5
+static int colorPick = 0, stylePick = 0;
+static bool cleanLook = false;   // true = no clock/weather under his face
+static char city[64] = "";
+static bool voicePref = true, noSound = false;   // what they picked. voiceOn is forced off when there's no sound: don't save that
+#define SETTINGS_FILE "sdmc:/switch/robo/settings.txt"
+static void applyLook(void) { u32 c = COLOR_RGB[colorPick]; C_ROBO = RGB(c >> 16, (c >> 8) & 255, c & 255); }
+static void loadSettings(void) {
+    FILE *f = fopen(SETTINGS_FILE, "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *v = strchr(line, '='); if (!v) continue;
+        *v++ = 0;
+        if (!strcmp(line, "voice")) voiceOn = voicePref = atoi(v) != 0;
+        else if (!strcmp(line, "color")) colorPick = abs(atoi(v)) % NCOLORS;
+        else if (!strcmp(line, "eyes")) stylePick = abs(atoi(v)) % NSTYLES;
+        else if (!strcmp(line, "clean")) cleanLook = atoi(v) != 0;
+        else if (!strcmp(line, "city")) snprintf(city, sizeof city, "%s", v);
+    }
+    fclose(f);
+    applyLook();
+}
+static void saveSettings(void) {
+    mkdir("sdmc:/switch", 0777); mkdir("sdmc:/switch/robo", 0777);
+    FILE *f = fopen(SETTINGS_FILE, "w");
+    if (!f) return;
+    fprintf(f, "voice=%d\ncolor=%d\neyes=%d\nclean=%d\ncity=%s\n", noSound ? voicePref : voiceOn, colorPick, stylePick, cleanLook, city);
+    fclose(f);
+}
 
 static float frand(float a, float b) { return a + (b - a) * (rand() / (float)RAND_MAX); }
 static u64 T0;
@@ -251,6 +289,33 @@ static void *updateJob(void *arg) {
 }
 
 // ---------- voice out (audout: 48k stereo, so his 16k mono voice gets stretched x3) ----------
+// ---------- weather: the worker looks it up (GET /weather?q=city), every 30 min ----------
+static pthread_t wxThread; static bool wxStarted = false;
+static volatile bool wxBusy = false;
+static char wxLine[96] = "";
+static volatile int wxResult = 0;   // 1 got it, 2 couldn't find that place, 3 no internet
+static void *weatherJob(void *arg) {
+    (void)arg;
+    char enc[200], path[260], line[96] = "";
+    urlEncode(city, enc, sizeof enc);
+    snprintf(path, sizeof path, "/weather?q=%s", enc);
+    Buf out = { 0 };
+    long st = request(path, NULL, NULL, 0, NULL, &out, 20);
+    if (st == 200 && out.data && jsonStr((const char *)out.data, "line", line, sizeof line)) { snprintf(wxLine, sizeof wxLine, "%s", line); wxResult = 1; }
+    else wxResult = st == 404 ? 2 : 3;
+    bufFree(&out);
+    wxBusy = false;
+    return NULL;
+}
+static u64 wxAt = 0;   // last time we asked, 0 = never
+static void fetchWeather(u64 t) {
+    if (!city[0] || wxBusy) return;
+    if (wxStarted) { pthread_join(wxThread, NULL); wxStarted = false; }
+    wxAt = t | 1; wxBusy = true;
+    wxStarted = pthread_create(&wxThread, NULL, weatherJob, NULL) == 0;
+    if (!wxStarted) wxBusy = false;
+}
+
 static bool audOk = false;
 static AudioOutBuffer outBuf; static void *outMem = NULL; static size_t outMemSize = 0;
 static s16 *voicePcm = NULL; static u32 voiceSamples = 0; static u64 voiceStart = 0; static bool voiceOnAir = false;
@@ -590,11 +655,11 @@ static void fillConvexScreen(const float *p, int n, u32 col, float alpha) {
 
 // the face lives in the website's coordinates (400 wide, eyes at y=100, mouth at y=190),
 // then gets tilted around (200, 140), scaled and moved onto the screen
-static float S = 1.9f, TOPY = 132, COSA = 1, SINA = 0;
+static float S = 1.9f, TOPY = 132, COSA = 1, SINA = 0, CX = SW / 2;   // CX: his middle (slides left when the menu is open)
 static void place(float fx, float fy, float *x, float *y) {
     float dx = fx - 200, dy = fy - 140;
     float rx = 200 + dx * COSA - dy * SINA, ry = 140 + dx * SINA + dy * COSA;
-    *x = SW / 2 + (rx - 200 + cur[F_OX]) * S; *y = TOPY + (ry + cur[F_OY]) * S;
+    *x = CX + (rx - 200 + cur[F_OX]) * S; *y = TOPY + (ry + cur[F_OY]) * S;
 }
 static float poly[2 * 160]; static int polyN = 0;
 static void pBegin(void) { polyN = 0; }
@@ -623,9 +688,11 @@ static void thickLineF(float ax, float ay, float bx, float by, float w, u32 col)
 static float bez(float a, float b, float c, float d, float u) { float v = 1 - u; return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d; }
 
 static void drawEye(float cx, float cy, float w, float h, float side, float blink) {
+    const float *st = STYLES[stylePick];
+    w *= st[0]; h *= st[1];
     h = fmaxf(7, h * (1 - blink)); w *= 1 + blink * .12f;
     float x = cx - w / 2, y = cy - h / 2;
-    roundRectF(x, y, w, h, fminf(w, h) * .44f, C_ROBO);
+    roundRectF(x, y, w, h, fminf(w, h) * st[2], C_ROBO);
     if (cur[F_LT] >= .01f || fabsf(cur[F_A]) >= .01f) {
         float mid = y + h * cur[F_LT], slant = -h * cur[F_A] * side;
         pBegin(); pAdd(x - 8, y - 40); pAdd(x + w + 8, y - 40); pAdd(x + w + 8, mid + slant / 2); pAdd(x - 8, mid - slant / 2); pFill(C_BG);
@@ -829,9 +896,81 @@ static void drawLoader(u64 t) {
     drawText(pct, (int)(x0 + w), (int)cy + 18, 26, C_ROBO, textA * .7f, 1, 2000);
 }
 
+// ---------- the menu: press - ----------
+enum { M_VOICE, M_COLOR, M_EYES, M_CITY, M_CLOCK, M_DONE, NMENU };
+static bool menuOpen = false; static int menuSel = 0;
+#define MENU_X 880
+#define MENU_W 360
+#define MENU_Y 150
+#define MENU_ROW 66
+static void menuLabel(int i, char *out, size_t n) {
+    switch (i) {
+        case M_VOICE: snprintf(out, n, "voice: %s", voiceOn ? "on" : "off"); break;
+        case M_COLOR: snprintf(out, n, "color:  < %s >", COLOR_NAMES[colorPick]); break;
+        case M_EYES:  snprintf(out, n, "eyes:  < %s >", STYLE_NAMES[stylePick]); break;
+        case M_CITY:  snprintf(out, n, "weather: %s", city[0] ? city : "set city"); break;
+        case M_CLOCK: snprintf(out, n, "clock + weather: %s", cleanLook ? "off" : "on"); break;
+        default:      snprintf(out, n, "done"); break;
+    }
+}
+static void askCity(void) {
+    SwkbdConfig kb; char buf[64] = "";
+    if (R_FAILED(swkbdCreate(&kb, 0))) { snprintf(text, sizeof text, "can't open the keyboard here. open robo by holding R on a game."); return; }
+    swkbdConfigMakePresetDefault(&kb);
+    swkbdConfigSetHeaderText(&kb, "weather city");
+    swkbdConfigSetGuideText(&kb, "your city or zip (empty = no weather)");
+    swkbdConfigSetInitialText(&kb, city);
+    swkbdConfigSetStringLenMax(&kb, sizeof city - 1);
+    Result rc = swkbdShow(&kb, buf, sizeof buf);
+    swkbdClose(&kb);
+    if (R_FAILED(rc)) return;   // cancelled
+    char *s = buf; while (*s == ' ') s++;
+    size_t l = strlen(s); while (l && s[l - 1] == ' ') s[--l] = 0;
+    snprintf(city, sizeof city, "%s", s);
+    wxLine[0] = 0; wxResult = 0;
+    saveSettings();
+    if (city[0]) fetchWeather(ms());
+}
+static void menuAct(int i, int dir) {   // dir: -1 = left, +1 = right or A
+    switch (i) {
+        case M_VOICE: if (audOk) voiceOn = !voiceOn; break;
+        case M_COLOR: colorPick = (colorPick + dir + NCOLORS) % NCOLORS; applyLook(); feel(L_HAPPY, 900); break;
+        case M_EYES:  stylePick = (stylePick + dir + NSTYLES) % NSTYLES; feel(L_HAPPY, 900); break;
+        case M_CITY:  if (dir > 0) askCity(); return;
+        case M_CLOCK: cleanLook = !cleanLook; break;
+        default:      if (dir > 0) menuOpen = false; return;
+    }
+    saveSettings();
+}
+static void rectFill(float x, float y, float w, float h, u32 col, float alpha) {
+    float p[8] = { x, y, x + w, y, x + w, y + h, x, y + h };
+    fillConvexScreen(p, 4, col, alpha);
+}
+static void drawMenu(void) {
+    char label[96];
+    rectFill(MENU_X - 20, 0, SW - MENU_X + 20, SH, C_BG, 1);
+    drawText("settings", MENU_X + 16, MENU_Y - 70, 30, C_ROBO, 1, -1, 2000);
+    for (int i = 0; i < NMENU; i++) {
+        float y = MENU_Y + i * MENU_ROW;
+        if (i == menuSel) barRect(MENU_X, y, MENU_W, MENU_ROW - 10, C_ROBO, .2f);
+        menuLabel(i, label, sizeof label);
+        drawText(label, MENU_X + 22, (int)y + 10, 26, i == menuSel ? C_ROBO : C_DIM, 1, -1, 2000);
+    }
+    drawText("- or B: close", MENU_X + 16, MENU_Y + NMENU * MENU_ROW + 10, 20, C_DIM, 1, -1, 2000);
+}
+static void lowerClock(char *out, size_t n) {   // "4:05 pm · saturday, december 5"
+    static const char *days[] = { "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday" };
+    static const char *months[] = { "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december" };
+    u64 ts = 0; TimeCalendarTime ct = { 0 }; TimeCalendarAdditionalInfo info = { 0 };
+    if (R_FAILED(timeGetCurrentTime(TimeType_UserSystemClock, &ts)) || R_FAILED(timeToCalendarTimeWithMyRule(ts, &ct, &info))) { out[0] = 0; return; }
+    int h = ct.hour % 12; if (!h) h = 12;
+    snprintf(out, n, "%d:%02d %s \xC2\xB7 %s, %s %d", h, ct.minute, ct.hour < 12 ? "am" : "pm", days[info.wday % 7], months[(ct.month + 11) % 12], ct.day);
+}
+
 // ---------- main ----------
 int main(int argc, char **argv) {
     T0 = 0; T0 = ms();
+    loadSettings();
     srand((unsigned)time(NULL));
     if (argc > 0 && argv[0] && !strncmp(argv[0], "sdmc:/", 6)) snprintf(selfPath, sizeof selfPath, "%s", argv[0]);
 
@@ -871,7 +1010,7 @@ int main(int argc, char **argv) {
 
     if (!online) snprintf(text, sizeof text, "can't start the internet. is wifi on?");
     else if (!micOk) snprintf(text, sizeof text, "no mic found. plug in a headset with a mic, then open me again.");
-    else if (!audOk) { snprintf(text, sizeof text, "no sound, but i can still write."); voiceOn = false; }
+    else if (!audOk) { snprintf(text, sizeof text, "no sound, but i can still write."); voiceOn = false; noSound = true; }
 
     if (online) updStarted = pthread_create(&updThread, NULL, updateJob, NULL) == 0;
 
@@ -889,6 +1028,29 @@ int main(int argc, char **argv) {
         if (down & HidNpadButton_Plus) { relaunch = updState == 2 && envHasNextLoad(); break; }
         if (down) lastActive = t;
 
+        // the menu (-) takes over the buttons while it's open
+        HidTouchScreenState ts = { 0 }; hidGetTouchScreenStates(&ts, 1);
+        static bool wasTouching = false;
+        bool touching = ts.count > 0, tap = touching && !wasTouching;
+        wasTouching = touching;
+        if (!loader && !menuOpen && (down & HidNpadButton_Minus)) { menuOpen = true; menuSel = 0; down &= ~HidNpadButton_Minus; }
+        if (menuOpen) {
+            if (down & (HidNpadButton_B | HidNpadButton_Minus)) menuOpen = false;
+            if (down & (HidNpadButton_AnyUp)) menuSel = (menuSel + NMENU - 1) % NMENU;
+            if (down & (HidNpadButton_AnyDown)) menuSel = (menuSel + 1) % NMENU;
+            if (down & (HidNpadButton_AnyLeft)) menuAct(menuSel, -1);
+            if (down & (HidNpadButton_AnyRight | HidNpadButton_A)) menuAct(menuSel, 1);
+            if (tap) {
+                int tx = ts.touches[0].x, ty = ts.touches[0].y, row = (ty - MENU_Y) / MENU_ROW;
+                if (tx >= MENU_X - 20 && ty >= MENU_Y && row >= 0 && row < NMENU) { menuSel = row; menuAct(row, tx < MENU_X + MENU_W / 2 && (row == M_COLOR || row == M_EYES) ? -1 : 1); }
+                else if (tx < MENU_X - 20) menuOpen = false;   // tap his face: close
+            }
+            down = 0; tap = false;
+            if (mode == LISTENING) up |= HidNpadButton_A;
+        }
+        if (city[0] && !wxBusy && (!wxAt || t - wxAt > 30 * 60000)) fetchWeather(t);   // weather every 30 min
+        if (wxResult == 2) { wxResult = 0; snprintf(wxLine, sizeof wxLine, "couldn't find %s", city); }
+
         if ((down & HidNpadButton_A) && !loader && mode != WAITING && online) {
             if (!micOk) snprintf(text, sizeof text, "no mic found. plug in a headset with a mic, then open me again.");
             else if (mode == SLEEPING) { sleepText("still recharging."); feel(L_SLEEPY, 1800); }
@@ -897,12 +1059,8 @@ int main(int argc, char **argv) {
         if (micOk) pullMic(mode == LISTENING);
         if (mode == LISTENING && ((up & HidNpadButton_A) || recSamples >= REC_MAX)) stopListening();
         if (down & HidNpadButton_B) { stopVoice(); if (mode == TALKING) mode = IDLE; if (mode == IDLE) { text[0] = 0; textUntil = 0; } }
-        if ((down & HidNpadButton_Y) && audOk) { voiceOn = !voiceOn; snprintf(text, sizeof text, voiceOn ? "voice on" : "voice off"); }
-        static bool wasTouching = false;
-        HidTouchScreenState ts = { 0 }; hidGetTouchScreenStates(&ts, 1);
-        bool touching = ts.count > 0;
-        if (touching && !wasTouching && !loader) { lastActive = t; feel(mode == SLEEPING ? L_SLEEPY : L_JOY, mode == SLEEPING ? 1800 : 900); }   // poke
-        wasTouching = touching;
+        if ((down & HidNpadButton_Y) && audOk) { voiceOn = !voiceOn; saveSettings(); snprintf(text, sizeof text, voiceOn ? "voice on" : "voice off"); }
+        if (tap && !loader) { lastActive = t; feel(mode == SLEEPING ? L_SLEEPY : L_JOY, mode == SLEEPING ? 1800 : 900); }   // poke
 
         // answers coming back
         if (mode == WAITING && netStage >= 1 && seenStage == 0 && jobKind == JOB_ASK) {
@@ -957,6 +1115,7 @@ int main(int argc, char **argv) {
         static float sNow = 1.9f;
         sNow += ((words ? 1.25f : 1.9f) - sNow) * .2f;
         S = sNow;
+        CX += ((menuOpen ? 430 : SW / 2) - CX) * .2f;
         float centerY = 360 - (1.9f - S) / .65f * 150;
         TOPY = centerY - 120 * S;
         COSA = cosf(cur[F_TILT] * (float)M_PI / 180); SINA = sinf(cur[F_TILT] * (float)M_PI / 180);
@@ -967,18 +1126,26 @@ int main(int argc, char **argv) {
         if (bootAt != UINT64_MAX) drawFace(t);
         if (loader) drawLoader(t);
         else {
-            if (mode == LISTENING) drawText("listening... let go of A when you're done", SW / 2, 520, 34, C_DIM, 1, 0, 1100);
-            else if (text[0]) drawText(shownText(t), SW / 2, 470, 38, C_ROBO, 1, 0, 1100);
-            else if (mode == IDLE) drawText("hold A to talk", SW / 2, 640, 30, C_DIM, 1, 0, 1100);
+            if (mode == LISTENING) drawText("listening... let go of A when you're done", (int)CX, 520, 34, C_DIM, 1, 0, 1100);
+            else if (text[0]) drawText(shownText(t), (int)CX, 470, 38, C_ROBO, 1, 0, 1100);
+            else if (!cleanLook && !(bootAt != UINT64_MAX && t >= bootAt && t - bootAt < BOOT * BOOT_SPEED)) {   // clock, date and weather, like the website
+                char clk[96]; lowerClock(clk, sizeof clk);
+                drawText(clk, (int)CX, 566, 32, C_ROBO, 1, 0, 1200);
+                drawText(!city[0] ? "press - to set a weather city" : wxLine[0] ? wxLine : city, (int)CX, 612, 26, C_DIM, 1, 0, 1200);
+            }
+            else if (mode == IDLE) drawText("hold A to talk", (int)CX, 640, 30, C_DIM, 1, 0, 1100);
+            if (updState == 0 || updState == 3) drawText(!cleanLook && mode == IDLE && !text[0] ? "hold A to talk   \xC2\xB7   - menu" : "- menu", 24, 680, 22, C_DIM, 1, -1, 1200);
             if (updState == 1) drawText("downloading a new robo...", 24, 680, 22, C_DIM, 1, -1, 1200);
             else if (updState == 2) drawText(envHasNextLoad() ? "new robo ready! press + to restart into it" : "new robo ready! close me and open me again", 24, 680, 22, C_ROBO, 1, -1, 1200);
             drawText(voiceOn ? "Y  voice: on" : "Y  voice: off", SW - 24, 680, 22, C_DIM, 1, 1, 1200);
         }
+        if (menuOpen) drawMenu();
         framebufferEnd(&fb);
     }
 
     if (netStarted) pthread_join(netThread, NULL);
     if (updStarted) pthread_join(updThread, NULL);
+    if (wxStarted) pthread_join(wxThread, NULL);
     stopVoice();
     if (micOk) audinStopAudioIn();
     audinExit();
