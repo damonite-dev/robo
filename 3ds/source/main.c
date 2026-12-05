@@ -33,6 +33,7 @@
 enum { IDLE, LISTENING, WAITING, TALKING, SLEEPING };
 static int mode = IDLE;
 static char text[1024] = "";
+static u64 textUntil = 0;   // when his words hide by themselves (0 = they stay)
 static bool voiceOn = true;
 
 // ---------- little helpers ----------
@@ -296,7 +297,7 @@ static void startListening(void) {
     if (R_FAILED(MICU_StartSampling(MICU_ENCODING_PCM16_SIGNED, MICU_SAMPLE_RATE_16360, 0, micSize, true))) {
         snprintf(text, sizeof text, "the mic isn't working"); return;
     }
-    mode = LISTENING; text[0] = 0; recStart = now();
+    mode = LISTENING; text[0] = 0; textUntil = 0; recStart = now();
 }
 static void pullMic(void) {   // copy the new mic samples into our recording
     u32 last = micGetLastSampleOffset();
@@ -326,6 +327,22 @@ static void stopListening(void) {
     memcpy(wav + 44, rec, data);
     mode = WAITING;
     runJob(askJob);
+}
+
+// ---------- his words show up as he says them: word by word, in step with his voice ----------
+static char said[1024] = ""; static u64 sayAt = 0, sayMs = 1;
+static void showWords(const char *w, u64 voiceMs) {   // voiceMs = how long his voice lasts. 0 = no voice, just type it out
+    snprintf(text, sizeof text, "%s", w); snprintf(said, sizeof said, "%s", w);
+    sayAt = now(); sayMs = voiceMs ? voiceMs : strlen(w) * 35 + 1;
+    textUntil = voiceMs ? 0 : sayAt + sayMs + 6000;   // with a voice: hides 6s after he stops talking
+}
+static const char *shownText(u64 t) {   // the part he has said so far (whole words, so lines never jump)
+    static char part[1024];
+    if (strcmp(text, said) || t - sayAt >= sayMs) return text;
+    size_t len = strlen(text), cut = (size_t)(len * (t - sayAt) / sayMs);
+    while (cut < len && text[cut] != ' ') cut++;
+    memcpy(part, text, cut); part[cut] = 0;
+    return part;
 }
 
 // ---------- face: same shapes as the website, every value glides toward its target ----------
@@ -572,11 +589,13 @@ static void drawText(const char *str, float x, float y, float size, u32 col, boo
     drawTextFlags(str, x, y, size, col, C2D_WordWrap | (center ? C2D_AlignCenter : 0), 296.0f);
 }
 
+// 3d: the face is drawn once per eye, nudged sideways, so with the slider up he floats out of the screen
+static float eyeShift = 0;
 static void drawFace(u64 t) {
     if (!faceShown) return;
     // same transform as the website: move, scale, tilt around (200, 140)
     C2D_ViewReset();
-    C2D_ViewTranslate(200 - 200 * S_FACE + cur[F_OX] * S_FACE, TOP + cur[F_OY] * S_FACE);
+    C2D_ViewTranslate(200 - 200 * S_FACE + cur[F_OX] * S_FACE + eyeShift, TOP + cur[F_OY] * S_FACE);
     C2D_ViewScale(S_FACE, S_FACE);
     C2D_ViewTranslate(200, 140); C2D_ViewRotateDegrees(cur[F_TILT]); C2D_ViewTranslate(-200, -140);
 
@@ -688,7 +707,9 @@ int main(int argc, char **argv) {
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
     C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
     C2D_Prepare();
+    gfxSet3D(true);
     C3D_RenderTarget *top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
+    C3D_RenderTarget *topR = C2D_CreateScreenTarget(GFX_TOP, GFX_RIGHT);
     C3D_RenderTarget *bot = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     tbuf = C2D_TextBufNew(4096);
     srand(time(NULL));
@@ -743,7 +764,7 @@ int main(int argc, char **argv) {
             pullMic();
             if ((up & KEY_A) || recSamples >= REC_MAX) { stopListening(); if (mode == WAITING) { jobKind = JOB_ASK; jobSeen = false; } }
         }
-        if (down & KEY_B) { stopVoice(); if (mode == TALKING) mode = IDLE; if (mode == IDLE) text[0] = 0; }
+        if (down & KEY_B) { stopVoice(); if (mode == TALKING) mode = IDLE; if (mode == IDLE) { text[0] = 0; textUntil = 0; } }
         if ((down & KEY_Y) && ndspOk) { voiceOn = !voiceOn; snprintf(text, sizeof text, voiceOn ? "voice on" : "voice off"); }
         if ((down & KEY_TOUCH) && !loader) feel(mode == SLEEPING ? L_SLEEPY : L_JOY, mode == SLEEPING ? 1800 : 900);   // poke
 
@@ -751,10 +772,8 @@ int main(int argc, char **argv) {
         if (mode == WAITING && netStage >= 1 && seenStage == 0) {
             seenStage = 1;
             if (gotTired) goToSleep(t, gotBackIn);
-            else if (gotSay[0]) {
-                snprintf(text, sizeof text, "%s", gotSay);
+            else if (gotSay[0]) {   // keep thinking until the voice is ready: words and voice come together
                 snprintf(lastQ, sizeof lastQ, "%s", gotHeard); snprintf(lastA, sizeof lastA, "%s", gotSay);
-                feel(L_HAPPY, 1400);
             } else if (gotStatus == 429 && gotError[0]) { mode = IDLE; snprintf(text, sizeof text, "%s", gotError); }
             else if (gotStatus == -1) { mode = IDLE; snprintf(text, sizeof text, "can't reach the internet. is wifi on?"); }
             else if (gotStatus != 200) { mode = IDLE; snprintf(text, sizeof text, "my brain glitched. try again?"); }
@@ -763,12 +782,15 @@ int main(int argc, char **argv) {
         if (seenStage == 1 && netStage == 2) {
             seenStage = 0; jobSeen = true;
             if (mode == WAITING) {
-                if (voiceBuf.len && playVoice(voiceBuf.data, voiceBuf.len)) mode = TALKING;
-                else mode = IDLE;
+                bool talk = voiceBuf.len && playVoice(voiceBuf.data, voiceBuf.len);
+                mode = talk ? TALKING : IDLE;
+                showWords(gotSay, talk ? voiceBuf.len / 32 : 0);   // 16k mono s16 = 32 bytes per ms
+                feel(L_HAPPY, 1400);
             }
             bufFree(&voiceBuf);
         }
-        if (mode == TALKING && !voicePlaying()) { mode = IDLE; stopVoice(); }
+        if (mode == TALKING && !voicePlaying()) { mode = IDLE; stopVoice(); textUntil = t + 6000; }
+        if (textUntil && t > textUntil && mode == IDLE) { text[0] = 0; textUntil = 0; }   // done talking: words go away
 
         // nap checks (free, no ai): on launch, and every few minutes while he's asleep
         if (jobKind == JOB_CHECK && netStage == 2 && !jobSeen && !loader) {
@@ -778,7 +800,7 @@ int main(int argc, char **argv) {
         }
         u64 every = sleepUntil && t > sleepUntil ? 20000 : 180000;   // past his wake time: check more often
         if (mode == SLEEPING && !netBusy() && t - lastCheck > every) { lastCheck = t; startJob(checkJob, JOB_CHECK); }
-        if (wakeJoyAt && t >= wakeJoyAt) { wakeJoyAt = 0; feel(L_JOY, 2500); snprintf(text, sizeof text, "I'm back! Brain fully recharged."); }
+        if (wakeJoyAt && t >= wakeJoyAt) { wakeJoyAt = 0; feel(L_JOY, 2500); showWords("I'm back! Brain fully recharged.", 0); }
 
         // circle pad moves his eyes
         circlePosition cp; hidCircleRead(&cp);
@@ -796,16 +818,22 @@ int main(int argc, char **argv) {
 
         // draw
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-        C2D_TargetClear(top, C_BG);
-        C2D_SceneBegin(top);
-        if (bootAt != UINT64_MAX) drawFace(t);
-        if (loader) drawLoader(t);
+        float depth = osGet3DSliderState();   // 0..1, the 3d slider
+        for (int eye = 0; eye < 2; eye++) {    // left eye sees him a bit to the right, right eye a bit to the left = he pops out
+            C3D_RenderTarget *tgt = eye ? topR : top;
+            eyeShift = (eye ? -1 : 1) * depth * 7;
+            C2D_TargetClear(tgt, C_BG);
+            C2D_SceneBegin(tgt);
+            if (bootAt != UINT64_MAX) drawFace(t);
+            if (loader) drawLoader(t);
+        }
+        eyeShift = 0;
 
         C2D_TargetClear(bot, C_BG);
         C2D_SceneBegin(bot);
         if (!loader) {
             if (mode == LISTENING) drawText("listening... let go of \xEE\x80\x80 when you're done", 160, 100, 0.6f, C_DIM, true);
-            else if (text[0]) drawText(text, 160, 24, 0.7f, C_ROBO, true);
+            else if (text[0]) drawText(shownText(t), 160, 24, 0.7f, C_ROBO, true);
             else if (mode == IDLE) drawText("hold \xEE\x80\x80 to talk", 160, 106, 0.7f, C_DIM, true);
             if (updState == 1) drawText("downloading a new robo...", 160, 196, 0.45f, C_DIM, true);
             else if (updState == 2) drawText("new robo ready! press START and open me again", 160, 196, 0.45f, C_ROBO, true);

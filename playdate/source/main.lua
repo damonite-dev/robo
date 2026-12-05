@@ -212,21 +212,46 @@ local function stopVoice()
   if player then player:stop(); player = nil end
 end
 
+-- the words on screen go away on their own: 6s after he stops talking (like the website),
+-- or after enough time to read them when he isn't talking
+local textUntil = nil
+-- and they show up as he says them: word by word, spread over how long his voice is
+local said, sayAt, sayMs = "", 0, 1
+local function showWords(words, voiceMs)   -- voiceMs = how long the voice lasts, nil = no voice, just type it out
+  text = words; said = words; sayAt = now()
+  sayMs = voiceMs or (#words * 35 + 1)
+  textUntil = (not voiceMs) and (sayAt + sayMs + 6000) or nil
+  feel("happy", 1400)
+end
+local function shownText()   -- the part he has said so far (whole words, so lines never jump)
+  if text ~= said or now() - sayAt >= sayMs then return text end
+  local cut = math.floor(#text * (now() - sayAt) / sayMs)
+  local space = text:find(" ", cut + 1, true)
+  return space and text:sub(1, space - 1) or text
+end
+
+-- he keeps thinking until his voice is ready, then the words and the voice come together
 local function speak(words)
-  if not voiceOn or words == "" then mode = "idle"; return end
+  local function justWrite() mode = "idle"; showWords(words) end   -- no voice? he still writes it
+  if not voiceOn or words == "" then justWrite(); return end
   local body = json.encode({ text = words })
   request("/speak", { ["Content-Type"] = "application/json" }, body, function(status, data)
-    if status ~= 200 or not data or #data < 500 then mode = "idle"; return end   -- no voice? he still wrote it
-    if not writeFile("say.mp3", data) then mode = "idle"; return end
+    if status ~= 200 or not data or #data < 500 then justWrite(); return end
+    if not writeFile("say.mp3", data) then justWrite(); return end
     stopVoice()
     player = snd.fileplayer.new("say.mp3")
     local ok = player and player:play()
     if not ok and player then player:load("say"); ok = player:play() end
     if ok then
       mode = "talking"
-      player:setFinishCallback(function() if mode == "talking" then mode = "idle" end; player = nil end)
+      local len = player:getLength()   -- seconds
+      showWords(words, (len and len > 0) and len * 1000 or #words * 65)
+      player:setFinishCallback(function()
+        if mode == "talking" then mode = "idle"; textUntil = now() + 6000 end
+        player = nil
+      end)
     else
-      player = nil; mode = "idle"
+      player = nil; justWrite()
     end
   end)
 end
@@ -248,8 +273,6 @@ local function ask()
     end
     if not got.say or got.say == "" then mode = "idle"; text = "didn't catch that. hold A and try again"; return end
     last = { q = got.heard, a = got.say }
-    text = got.say
-    feel("happy", 1400)
     speak(got.say)
   end)
 end
@@ -267,7 +290,7 @@ local function startListening()
     ask()
   end)
   if ok == false then snd.micinput.stopListening(); text = "the mic isn't working"; return end
-  mode = "listening"; text = ""; recordStart = now()
+  mode = "listening"; text = ""; textUntil = nil; recordStart = now()
 end
 
 local function stopListening()
@@ -435,7 +458,7 @@ end
 local function drawWords()
   if text == "" and mode ~= "listening" then return end
   gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
-  local words = text
+  local words = shownText()
   if mode == "listening" then words = "listening... let go of A when you're done" end
   gfx.drawTextInRect(textSafe(words), 16, 128, 368, 108, nil, "...", kTextAlignment.center)
   gfx.setImageDrawMode(gfx.kDrawModeCopy)
@@ -570,9 +593,10 @@ function pd.update()
     lastActive = t
     stopVoice()
     if mode == "talking" then mode = "idle" end
-    if mode ~= "waiting" and mode ~= "sleeping" then text = "" end
+    if mode ~= "waiting" and mode ~= "sleeping" then text = ""; textUntil = nil end
   end
   if mode == "listening" and t - recordStart > MAX_SECONDS * 1000 + 500 then stopListening() end
+  if textUntil and t > textUntil and mode == "idle" then text = ""; textUntil = nil end   -- done talking: words go away
 
   -- crank: slow = petting (happy, then love), fast = dizzy
   local turn = math.abs(pd.getCrankChange())
