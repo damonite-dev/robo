@@ -52,6 +52,7 @@ Push to `main` on GitHub (damonite-dev/robo) and Cloudflare Workers Builds deplo
 - Pages: `/` (Robo), `/about` (landing), `/privacy`, `/voices`, `/kai/*` (KaiOS app), `/kai/robo-kaios.zip`, `/pics/*`.
 - Brain: `GET /api/tags` (free; says `tired` + `back` time), `POST /api/chat` (NDJSON stream), `/transcribe` (`?wake=1` = cheap tiny model for "hey robo"), `/speak` (mp3, cached forever per line), `/play`, `/ask` (any device: WAV in, `{heard, say}` out, or `{tired, back, backIn}`; send `X-Robo-Device: <name>` so he knows where he lives, `X-Robo-Now` for the time, `X-Robo-Last` for the last exchange), `/pd/ask` (same, for the Playdate). `/speak?pcm=1` = raw 16-bit 16kHz mono instead of mp3 (for devices that can't decode mp3).
 - Porting Robo to a new device = draw his face + record audio + POST it to `/ask`. That's it. The public guide for other people is `PORTING.md`: keep it in sync when `/ask`, `/speak` or his face change, and add new ports to its table.
+- Discord: `POST /discord` = the Discord app's Interactions Endpoint (slash command `/robo say:`, text only, answered by the worker, no bot server). Checks Discord's Ed25519 signature with `DISCORD_PUBLIC_KEY`; replies "thinking" then edits in an embed with his face gif. Same daily points as everything else (per Discord user). `GET /discord/setup?key=<OWNER_KEY>` registers the command (needs `DISCORD_APP_ID`, `DISCORD_TOKEN` in Cloudflare). Never commit the token.
 - Diagnostics: `/aitest`, `/voicetest`.
 
 ### Cloudflare Workers AI
