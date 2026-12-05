@@ -94,7 +94,7 @@ curl -X POST https://robo.damonite.com/ask -H "Content-Type: audio/wav" -H "X-Ro
 | where | how | folder |
 |---|---|---|
 | any browser | the website | `robo-dash.html` |
-| ancient browsers (Windows Phone, old Kindles) | robo lite, type to talk | `lite.html` |
+| ancient browsers (Windows Phone, old Kindles, no-JS browsers) | robo basic, plain html, type to talk | `basic()` in `worker-src.js` |
 | KaiOS flip phones | web app | `kaios`, `build_kaios.py` |
 | Playdate | Lua | `playdate/` |
 | modded 3DS | C, libctru + citro2d | `3ds/` |
