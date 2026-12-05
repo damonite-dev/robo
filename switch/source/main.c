@@ -47,7 +47,7 @@ static const char *STYLE_NAMES[] = { "classic", "round", "tall", "wide", "pixel"
 static const float STYLES[][3] = { { 1, 1, .44f }, { .92f, .74f, .5f }, { .74f, 1.18f, .44f }, { 1.32f, .62f, .44f }, { 1, 1, .06f } };   // width, height, roundness
 #define NSTYLES 5
 static int colorPick = 0, stylePick = 0;
-static bool cleanLook = false;   // true = no clock/weather under his face
+static bool cleanLook = false;   // true = just his face, no hints at the bottom
 static char city[64] = "";
 static bool voicePref = true, noSound = false;   // what they picked. voiceOn is forced off when there's no sound: don't save that
 #define SETTINGS_FILE "sdmc:/switch/robo/settings.txt"
@@ -897,11 +897,11 @@ static void drawLoader(u64 t) {
 }
 
 // ---------- the menu: press - ----------
-enum { M_VOICE, M_COLOR, M_EYES, M_CITY, M_CLOCK, M_DONE, NMENU };
+enum { M_VOICE, M_COLOR, M_EYES, M_CITY, M_CLEAN, M_DONE, NMENU };
 static bool menuOpen = false; static int menuSel = 0;
 #define MENU_X 880
 #define MENU_W 360
-#define MENU_Y 150
+#define MENU_Y 224
 #define MENU_ROW 66
 static void menuLabel(int i, char *out, size_t n) {
     switch (i) {
@@ -909,7 +909,7 @@ static void menuLabel(int i, char *out, size_t n) {
         case M_COLOR: snprintf(out, n, "color:  < %s >", COLOR_NAMES[colorPick]); break;
         case M_EYES:  snprintf(out, n, "eyes:  < %s >", STYLE_NAMES[stylePick]); break;
         case M_CITY:  snprintf(out, n, "weather: %s", city[0] ? city : "set city"); break;
-        case M_CLOCK: snprintf(out, n, "clock + weather: %s", cleanLook ? "off" : "on"); break;
+        case M_CLEAN: snprintf(out, n, "clean look: %s", cleanLook ? "on" : "off"); break;
         default:      snprintf(out, n, "done"); break;
     }
 }
@@ -937,7 +937,7 @@ static void menuAct(int i, int dir) {   // dir: -1 = left, +1 = right or A
         case M_COLOR: colorPick = (colorPick + dir + NCOLORS) % NCOLORS; applyLook(); feel(L_HAPPY, 900); break;
         case M_EYES:  stylePick = (stylePick + dir + NSTYLES) % NSTYLES; feel(L_HAPPY, 900); break;
         case M_CITY:  if (dir > 0) askCity(); return;
-        case M_CLOCK: cleanLook = !cleanLook; break;
+        case M_CLEAN: cleanLook = !cleanLook; break;
         default:      if (dir > 0) menuOpen = false; return;
     }
     saveSettings();
@@ -946,10 +946,15 @@ static void rectFill(float x, float y, float w, float h, u32 col, float alpha) {
     float p[8] = { x, y, x + w, y, x + w, y + h, x, y + h };
     fillConvexScreen(p, 4, col, alpha);
 }
+static void menuClock(char *time_, size_t tn, char *date, size_t dn);
 static void drawMenu(void) {
     char label[96];
     rectFill(MENU_X - 20, 0, SW - MENU_X + 20, SH, C_BG, 1);
-    drawText("settings", MENU_X + 16, MENU_Y - 70, 30, C_ROBO, 1, -1, 2000);
+    char tm_[24], date[64];
+    menuClock(tm_, sizeof tm_, date, sizeof date);
+    drawText(tm_, MENU_X + 16, 30, 60, C_ROBO, 1, -1, 2000);
+    drawText(date, MENU_X + 18, 118, 24, C_DIM, 1, -1, 2000);
+    drawText(!city[0] ? "no weather city yet" : wxLine[0] ? wxLine : city, MENU_X + 18, 152, 24, city[0] ? C_ROBO : C_DIM, 1, -1, 2000);
     for (int i = 0; i < NMENU; i++) {
         float y = MENU_Y + i * MENU_ROW;
         if (i == menuSel) barRect(MENU_X, y, MENU_W, MENU_ROW - 10, C_ROBO, .2f);
@@ -958,13 +963,14 @@ static void drawMenu(void) {
     }
     drawText("- or B: close", MENU_X + 16, MENU_Y + NMENU * MENU_ROW + 10, 20, C_DIM, 1, -1, 2000);
 }
-static void lowerClock(char *out, size_t n) {   // "4:05 pm · saturday, december 5"
+static void menuClock(char *time_, size_t tn, char *date, size_t dn) {   // "4:05 pm", "saturday, december 5"
     static const char *days[] = { "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday" };
     static const char *months[] = { "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december" };
     u64 ts = 0; TimeCalendarTime ct = { 0 }; TimeCalendarAdditionalInfo info = { 0 };
-    if (R_FAILED(timeGetCurrentTime(TimeType_UserSystemClock, &ts)) || R_FAILED(timeToCalendarTimeWithMyRule(ts, &ct, &info))) { out[0] = 0; return; }
+    if (R_FAILED(timeGetCurrentTime(TimeType_UserSystemClock, &ts)) || R_FAILED(timeToCalendarTimeWithMyRule(ts, &ct, &info))) { time_[0] = date[0] = 0; return; }
     int h = ct.hour % 12; if (!h) h = 12;
-    snprintf(out, n, "%d:%02d %s \xC2\xB7 %s, %s %d", h, ct.minute, ct.hour < 12 ? "am" : "pm", days[info.wday % 7], months[(ct.month + 11) % 12], ct.day);
+    snprintf(time_, tn, "%d:%02d %s", h, ct.minute, ct.hour < 12 ? "am" : "pm");
+    snprintf(date, dn, "%s, %s %d", days[info.wday % 7], months[(ct.month + 11) % 12], ct.day);
 }
 
 // ---------- main ----------
@@ -1128,16 +1134,10 @@ int main(int argc, char **argv) {
         else {
             if (mode == LISTENING) drawText("listening... let go of A when you're done", (int)CX, 520, 34, C_DIM, 1, 0, 1100);
             else if (text[0]) drawText(shownText(t), (int)CX, 470, 38, C_ROBO, 1, 0, 1100);
-            else if (!cleanLook && !(bootAt != UINT64_MAX && t >= bootAt && t - bootAt < BOOT * BOOT_SPEED)) {   // clock, date and weather, like the website
-                char clk[96]; lowerClock(clk, sizeof clk);
-                drawText(clk, (int)CX, 566, 32, C_ROBO, 1, 0, 1200);
-                drawText(!city[0] ? "press - to set a weather city" : wxLine[0] ? wxLine : city, (int)CX, 612, 26, C_DIM, 1, 0, 1200);
-            }
-            else if (mode == IDLE) drawText("hold A to talk", (int)CX, 640, 30, C_DIM, 1, 0, 1100);
-            if (updState == 0 || updState == 3) drawText(!cleanLook && mode == IDLE && !text[0] ? "hold A to talk   \xC2\xB7   - menu" : "- menu", 24, 680, 22, C_DIM, 1, -1, 1200);
+            if ((updState == 0 || updState == 3) && !cleanLook) drawText(mode == IDLE && !text[0] ? "hold A to talk   \xC2\xB7   - menu" : "- menu", 24, 680, 22, C_DIM, 1, -1, 1200);
             if (updState == 1) drawText("downloading a new robo...", 24, 680, 22, C_DIM, 1, -1, 1200);
             else if (updState == 2) drawText(envHasNextLoad() ? "new robo ready! press + to restart into it" : "new robo ready! close me and open me again", 24, 680, 22, C_ROBO, 1, -1, 1200);
-            drawText(voiceOn ? "Y  voice: on" : "Y  voice: off", SW - 24, 680, 22, C_DIM, 1, 1, 1200);
+            if (!cleanLook) drawText(voiceOn ? "Y  voice: on" : "Y  voice: off", SW - 24, 680, 22, C_DIM, 1, 1, 1200);
         }
         if (menuOpen) drawMenu();
         framebufferEnd(&fb);
