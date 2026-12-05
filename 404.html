@@ -120,11 +120,21 @@
     return faceBody;
   }
 
-  // how robo takes it: a knock makes him wince, a hard hit hurts (then he's sad), and enough
-  // spinning and flinging around makes him dizzy for a bit
-  var faceFrame = null, faceBody = null, woozy = 0, dizzyUntil = 0, startledAt = 0;
+  // how robo takes it: falling, he shuts his eyes; a landing or knock makes him wince; a slam hurts
+  // (then he's sad); and enough spinning and flinging around makes him dizzy for a bit. all of it
+  // works while he's dizzy too: he winces, then goes back to being dizzy
+  var faceFrame = null, faceBody = null, woozy = 0, dizzyUntil = 0, startledAt = 0, bracedAt = 0, backToDizzy = 0;
   function tell(mood, ms) {
     if (faceFrame && faceFrame.contentWindow) faceFrame.contentWindow.postMessage({ feel: mood, ms: ms }, location.origin);
+  }
+  function wince(ms, then) {                      // eyes shut for ms, then dizzy again if he still is, else `then`
+    tell("ouch", ms);
+    clearTimeout(backToDizzy);
+    backToDizzy = setTimeout(function () {
+      var left = dizzyUntil - performance.now();
+      if (left > 200) tell("dizzy", left);
+      else if (then) then();
+    }, ms - 50);
   }
   function wobble(now) {                          // every frame: add up how much he's been spun and flung
     if (!faceBody) return;
@@ -135,6 +145,11 @@
       woozy = 0;
       tell("dizzy", 4000);
     }
+    // falling (not being carried): he squeezes his eyes shut and braces for it
+    if (faceBody.velocity.y > 4 && grab.body !== faceBody && now - bracedAt > 120 && now - startledAt > 500) {
+      bracedAt = now;
+      wince(300);
+    }
   }
   function bumped(e) {
     if (!faceBody) return;
@@ -142,12 +157,10 @@
     e.pairs.forEach(function (p) {
       if (p.bodyA !== faceBody && p.bodyB !== faceBody) return;
       var a = p.bodyA.velocity, b = p.bodyB.velocity, hit = Math.hypot(a.x - b.x, a.y - b.y);
-      woozy += hit * 0.4;
-      if (hit < 4 || now < dizzyUntil || now - startledAt < 500) return;   // dizzy wins; don't flicker
+      if (hit < 2.5 || now - startledAt < 500) return;                       // don't flicker
       startledAt = now;
-      if (hit < 9) return tell("ouch", 700);                                 // a knock: wince
-      tell("ouch", 1400);                                                    // a real hit: ow, then sad about it
-      setTimeout(function () { if (performance.now() > dizzyUntil && performance.now() - startledAt >= 1300) tell("sad", 2200); }, 1350);
+      if (hit < 9) return wince(800);                                        // a landing or a knock: wince
+      wince(1400, function () { tell("sad", 2200); });                       // a slam: ow, then sad about it
     });
   }
 
