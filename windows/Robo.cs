@@ -46,7 +46,7 @@ static class Program
 sealed class Settings
 {
     public int voice, color, style, size = 1, x = int.MinValue, y = int.MinValue;
-    public bool tapTalk, clean, onTop = true;
+    public bool tapTalk, clean, onTop = true, askedVoice;
     public string placeName = ""; public double lat, lon;
     static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Robo"); } }
     static string File_ { get { return Path.Combine(Dir, "settings.txt"); } }
@@ -62,7 +62,7 @@ sealed class Settings
             Func<string, double> D = k => { double v; return d.ContainsKey(k) && double.TryParse(d[k], NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : 0; };
             s.voice = I("voice", 0) % 3; s.color = I("color", 0) % Face.COLORS.Length; s.style = I("style", 0) % Face.STYLE_NAMES.Length;
             s.size = Math.Max(0, Math.Min(2, I("size", 1))); s.x = I("x", int.MinValue); s.y = I("y", int.MinValue);
-            s.tapTalk = I("tapTalk", 0) == 1; s.clean = I("clean", 0) == 1; s.onTop = I("onTop", 1) == 1;
+            s.tapTalk = I("tapTalk", 0) == 1; s.clean = I("clean", 0) == 1; s.onTop = I("onTop", 1) == 1; s.askedVoice = I("askedVoice", 0) == 1;
             s.placeName = d.ContainsKey("placeName") ? d["placeName"] : ""; s.lat = D("lat"); s.lon = D("lon");
         }
         catch (Exception) { }
@@ -75,7 +75,7 @@ sealed class Settings
             Directory.CreateDirectory(Dir);
             File.WriteAllLines(File_, new[] {
                 "voice=" + voice, "color=" + color, "style=" + style, "size=" + size, "x=" + x, "y=" + y,
-                "tapTalk=" + (tapTalk ? 1 : 0), "clean=" + (clean ? 1 : 0), "onTop=" + (onTop ? 1 : 0),
+                "tapTalk=" + (tapTalk ? 1 : 0), "clean=" + (clean ? 1 : 0), "onTop=" + (onTop ? 1 : 0), "askedVoice=" + (askedVoice ? 1 : 0),
                 "placeName=" + placeName.Replace("\n", " "), "lat=" + lat.ToString(CultureInfo.InvariantCulture), "lon=" + lon.ToString(CultureInfo.InvariantCulture) });
         }
         catch (Exception) { }
@@ -168,6 +168,47 @@ sealed class RoboForm : Form
         try { File.Delete(Application.ExecutablePath + ".old"); } catch (Exception) { }   // left over from the last update
         if (startHidden) { Opacity = 0; Shown += (s, e) => { Hide(); Opacity = 1; }; }
         CheckNap();
+        if (!set.askedVoice)
+        {   // first launch: how should he sound? (after he powers on)
+            StartWinVoice();
+            var ask = new System.Windows.Forms.Timer { Interval = 6500 };
+            ask.Tick += (s, e) => { ask.Stop(); ask.Dispose(); VoicePicker.Ask(this, set.voice, v => { set.voice = v; StopTalking(); if (v == 1) StartWinVoice(); set.Save(); }, Sample); set.askedVoice = true; set.Save(); };
+            ask.Start();
+        }
+    }
+
+    // say a line in the voice he's set to (the first-launch samples). same lines every time, so robo's voice is cached and free
+    void Sample(string line)
+    {
+        if (mode == Face.LISTENING || mode == Face.WAITING || mode == Face.SLEEPING) return;
+        long t = Now;
+        if (face.Booting(t)) face.SkipPowerOn(t);
+        StopTalking();
+        int mine = ++asked;
+        face.Feel(Face.HAPPY, 1400, t);
+        if (set.voice == 1 && synth != null)
+        {
+            winSaidTo = -1; winTalking = true;
+            try { synth.SpeakAsyncCancelAll(); synth.SpeakAsync(line); mode = Face.TALKING; } catch (Exception) { winTalking = false; }
+            ShowWords(line, line.Length * 62L);
+            return;
+        }
+        if (set.voice != 0) { ShowWords(line, 0); return; }
+        Note("...");
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            var v = Brain.Voice(line);
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    if (mine != asked) return;   // they picked the other one already
+                    if (v != null && sound.Play(v)) { mode = Face.TALKING; ShowWords(line, v.Length / 16); }
+                    else ShowWords(line, 0);
+                }));
+            }
+            catch (Exception) { }
+        });
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -675,6 +716,46 @@ sealed class RoboForm : Form
 }
 
 // a tiny dark box for typing
+// first launch: "how should robo sound?". clicking one picks it and plays it
+static class VoicePicker
+{
+    public static void Ask(IWin32Window owner, int current, Action<int> pick, Action<string> sample)
+    {
+        using (var f = new Form())
+        {
+            float ui; using (var g = f.CreateGraphics()) ui = g.DpiX / 96f;
+            Func<int, int> px = n => (int)(n * ui);
+            f.Text = "robo"; f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = f.MinimizeBox = false;
+            f.StartPosition = FormStartPosition.CenterScreen; f.TopMost = true; f.ShowInTaskbar = false;
+            f.BackColor = Face.BG; f.ForeColor = Face.COLORS[0]; f.Font = new Font("Segoe UI", 10f);
+            f.ClientSize = new Size(px(380), px(250));
+            var title = new Label { Text = "how should robo sound?", Font = new Font("Segoe UI", 12f, FontStyle.Bold), Left = px(16), Top = px(12), AutoSize = true };
+            string[] names = { "\u25B6  his real voice", "\u25B6  windows' voice" };
+            string[] notes = { "same on every device. uses up your daily chats faster", "free and instant, but kind of robotic" };
+            string[] lines = { "This is my real voice. It sounds the same everywhere.", "This is the Windows voice. It's free and instant." };
+            var opts = new Button[2];
+            Action mark = () => { for (int i = 0; i < 2; i++) opts[i].BackColor = i == current ? Color.FromArgb(0x14, 0x3A, 0x2C) : Face.BG; };
+            for (int i = 0; i < 2; i++)
+            {
+                int k = i;
+                var b = new Button { Text = names[i] + "\n" + notes[i], TextAlign = ContentAlignment.MiddleLeft, Left = px(16), Top = px(48 + i * 62), Width = px(348), Height = px(54),
+                                     FlatStyle = FlatStyle.Flat, ForeColor = Face.COLORS[0], Font = new Font("Segoe UI", 9.5f), Padding = new Padding(px(6), 0, 0, 0) };
+                b.FlatAppearance.BorderColor = Color.FromArgb(0x3A, 0x8A, 0x66);
+                b.Click += (s, e) => { current = k; pick(k); mark(); sample(lines[k]); };
+                opts[i] = b;
+            }
+            mark();
+            var ok = new Button { Text = "sounds good", DialogResult = DialogResult.OK, Left = px(16), Top = px(180), Width = px(348), Height = px(34),
+                                  FlatStyle = FlatStyle.Flat, BackColor = Face.COLORS[0], ForeColor = Face.BG, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
+            ok.FlatAppearance.BorderSize = 0;
+            var note = new Label { Text = "click one to hear it. change it later: right click him > voice", Left = px(16), Top = px(222), AutoSize = true, ForeColor = Face.DIM, Font = new Font("Segoe UI", 8.5f) };
+            f.Controls.AddRange(new Control[] { title, opts[0], opts[1], ok, note });
+            f.AcceptButton = ok;
+            f.ShowDialog(owner);
+        }
+    }
+}
+
 static class Prompt
 {
     public static string Ask(IWin32Window owner, string title, string label, string value)

@@ -102,18 +102,22 @@ final class Brain {
         JSONObject j = json(r.body);
         a.say = j.optString("say", ""); a.heard = j.optString("heard", ""); a.error = j.optString("error", "");
         a.tired = j.optBoolean("tired"); a.backIn = j.optDouble("backIn", 0);
-        if (withVoice && !a.say.isEmpty() && !a.tired) {
-            try {
-                JSONObject b = new JSONObject(); b.put("text", a.say);
-                Reply v = http("/speak?pcm=1", "application/json", b.toString().getBytes(StandardCharsets.UTF_8), null, 45000);
-                if (v.status == 200 && v.body != null && v.body.length > 2000) {
-                    short[] s = new short[v.body.length / 2];
-                    ByteBuffer.wrap(v.body).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(s);
-                    a.voice = s;
-                }
-            } catch (Exception e) { }
-        }
+        if (withVoice && !a.say.isEmpty() && !a.tired) a.voice = voice(a.say);
         return a;
+    }
+
+    // robo's own voice for some words, as 16k pcm (null if it didn't work)
+    static short[] voice(String text) {
+        try {
+            JSONObject b = new JSONObject(); b.put("text", text);
+            Reply v = http("/speak?pcm=1", "application/json", b.toString().getBytes(StandardCharsets.UTF_8), null, 45000);
+            if (v.status == 200 && v.body != null && v.body.length > 2000) {
+                short[] s = new short[v.body.length / 2];
+                ByteBuffer.wrap(v.body).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(s);
+                return s;
+            }
+        } catch (Exception e) { }
+        return null;
     }
 
     static byte[] wav(short[] pcm, int rate) {

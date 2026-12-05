@@ -28,6 +28,16 @@
   #notifyBtn { font: inherit; color: var(--robo); background: var(--robo-22); border: 1px solid var(--robo-59); border-radius: 99px; padding: .7em 1.4em; cursor: pointer; }
   #notifyBtn:focus { outline: 2px solid var(--robo); }
   body.kai #recharge { bottom: 40px; font-size: 11px; }
+  /* first launch: "how should robo sound?" */
+  #voicecard { position: fixed; z-index: 26; left: 50%; bottom: 6vh; transform: translateX(-50%); width: min(92vw, 420px); box-sizing: border-box; padding: 16px;
+               background: #05090b; border: 1px solid var(--robo-59); border-radius: 16px; color: var(--robo); font: 15px ui-monospace, monospace; text-align: center;
+               display: flex; flex-direction: column; gap: 10px; }
+  #voicecard b { font-size: 16px; }
+  #voicecard button { font: inherit; color: var(--robo); background: none; border: 1px solid var(--robo-59); border-radius: 12px; padding: 10px 12px; cursor: pointer; text-align: left; }
+  #voicecard button small { display: block; opacity: .7; font-size: 12px; margin-top: 2px; }
+  #voicecard button.on { background: var(--robo-22); border-color: var(--robo); }
+  #voicecard #voiceok { text-align: center; background: var(--robo); color: #05090b; border-color: var(--robo); }
+  #voicecard > small { opacity: .6; font-size: 12px; }
   /* startup: a little loading bar before he powers on */
   #bootbar { position: fixed; z-index: 30; left: 50%; top: 46%; transform: translate(-50%, -50%); width: clamp(210px, 46vmin, 440px); display: flex; flex-direction: column; align-items: center; gap: 2.4vmin;
              pointer-events: none; transition: opacity .3s, width .35s ease-in; }
@@ -164,6 +174,11 @@
   <div id="choices" hidden><button type="button">rock</button><button type="button">paper</button><button type="button">scissors</button></div>
   <button id="snooze" type="button" hidden>snooze 9 min</button>
   <div id="dim"></div>
+  <div id="voicecard" hidden><b>how should robo sound?</b>
+    <button type="button" data-pick="cloud">▶ his real voice<small>sounds the same everywhere. uses up your daily chats faster</small></button>
+    <button type="button" data-pick="free">▶ this device's voice<small>free and instant. sounds different on each device</small></button>
+    <button type="button" id="voiceok">sounds good</button>
+    <small>tap one to hear it. you can change it later in settings</small></div>
   <div id="recharge" hidden><span id="rechargeText">recharging</span><button id="notifyBtn" type="button">notify me</button></div>
   <div id="bootbar"><span>robo</span><i><b id="bootfill"></b></i><div id="bootline"><small id="bootmsg">waking up</small><em id="bootpct">0%</em></div></div>
   <div id="coin" hidden><b></b></div>
@@ -2265,6 +2280,25 @@ $('voicepick').addEventListener('click', () => {
 });
 if ('speechSynthesis' in window) speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', showVoiceTile);
 setTimeout(showVoiceTile, 0);
+// first launch: let them pick (only where there's a real choice: cloud robo on a device with a good free voice)
+function voiceCard() {
+  const card = $('voicecard'), picks = [...card.querySelectorAll('[data-pick]')];
+  const mark = () => picks.forEach(b => b.classList.toggle('on', b.dataset.pick === (useFree() ? 'free' : 'cloud')));
+  picks.forEach(b => b.addEventListener('click', e => {
+    e.stopPropagation();
+    setVoicePick(b.dataset.pick); mark();
+    // same line every time, so the real-voice sample is cached and costs nothing after the first person hears it
+    say(b.dataset.pick === 'cloud' ? 'This is my real voice. It sounds the same everywhere.' : "This is your device's voice. It's free and instant.", 'happy');
+  }));
+  $('voiceok').addEventListener('click', e => { e.stopPropagation(); if (!voicePick) setVoicePick(useFree() ? 'free' : 'cloud'); card.hidden = true; });
+  const wait = setInterval(() => {   // after he's powered on and not busy
+    if (voicePick || FACE_ONLY || KAI) return clearInterval(wait);
+    if (!booted || thinking || talking || !onCloud() || !freeVoice()) return;
+    clearInterval(wait); mark(); card.hidden = false;
+  }, 700);
+  setTimeout(() => clearInterval(wait), 60000);   // no good free voice showed up: nothing to ask
+}
+voiceCard();
 // his ai brain sometimes says he's doing stuff he isn't ("i'm flashing colors now!"). so: if he says it, he does it
 function followThrough(text) {
   const t = String(text).toLowerCase();

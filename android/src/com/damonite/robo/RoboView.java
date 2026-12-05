@@ -96,6 +96,42 @@ public class RoboView extends View {
             .putBoolean("clean", clean).putBoolean("nightDim", nightDim).putString("placeName", placeName)
             .putLong("lat", Double.doubleToLongBits(lat)).putLong("lon", Double.doubleToLongBits(lon)).apply();
     }
+    void setVoice(int v) {   // the first-launch card
+        voice = v;
+        stopTalking();
+        if (voice == 1) startPhoneVoice();
+        save();
+    }
+    void warmPhoneVoice() { startPhoneVoice(); }   // so the sample is ready the moment they tap it
+    // say a line in the voice he's set to (the first-launch card's samples). same lines every time, so robo's voice is cached and free
+    void sample(final String line) {
+        if (mode == Face.LISTENING || mode == Face.WAITING || mode == Face.SLEEPING) return;
+        long t = SystemClock.uptimeMillis();
+        if (face.booting(t)) face.skipPowerOn(t);
+        stopTalking();
+        final int mine = ++asked;
+        face.feel(Face.HAPPY, 1400, t);
+        if (voice == 1) {
+            if (ttsReady) {
+                phoneSaidTo = -1; phoneTalking = true;
+                boolean ok = tts.speak(line, TextToSpeech.QUEUE_FLUSH, new Bundle(), "sample" + mine) == TextToSpeech.SUCCESS;
+                if (!ok) phoneTalking = false;
+                mode = ok ? Face.TALKING : Face.IDLE;
+                showWords(line, ok ? line.length() * 62L : 0);
+            } else showWords(line, 0);
+            return;
+        }
+        if (voice == 2) { showWords(line, 0); return; }
+        note("...");
+        net.execute(new Runnable() { public void run() {
+            final short[] v = Brain.voice(line);
+            ui.post(new Runnable() { public void run() {
+                if (mine != asked) return;   // they tapped the other one already
+                if (v != null && sound.play(v)) { mode = Face.TALKING; showWords(line, v.length / 16); }
+                else showWords(line, 0);
+            } });
+        } });
+    }
     void cycleVoice() {
         voice = (voice + 1) % VOICES.length;
         stopTalking();
