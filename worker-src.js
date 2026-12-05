@@ -557,18 +557,18 @@ function derTime(b, node) {
 async function alexaKey(certUrl) {
   let u;
   try { u = new URL(certUrl); } catch (e) { return null; }
-  if (u.protocol !== 'https:' || u.hostname.toLowerCase() !== 's3.amazonaws.com' || (u.port && u.port !== '443') || !u.pathname.startsWith('/echo.api/')) return null;
+  if (u.protocol !== 'https:' || u.hostname.toLowerCase() !== 's3.amazonaws.com' || (u.port && u.port !== '443') || !u.pathname.startsWith('/echo.api/')) { console.log('alexa: cert url not amazon', certUrl); return null; }
   const hit = alexaCerts.get(u.href);
   if (hit && hit.until > Date.now()) return hit.key;
   const pem = await (await fetch(u.href)).text();
   const first = pem.match(/-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/);
-  if (!first) return null;
+  if (!first) { console.log('alexa: no cert in', certUrl); return null; }
   const b = fromB64(first[1].replace(/\s+/g, ''));
-  if (!String.fromCharCode(...b).includes('echo-api.amazon.com')) return null;   // the cert has to be amazon's alexa one
+  if (!String.fromCharCode(...b).includes('echo-api.amazon.com')) { console.log('alexa: cert not echo-api', certUrl); return null; }   // the cert has to be amazon's alexa one
   const tbs = derKids(b, derAt(b, 0))[0], kids = derKids(b, tbs);
   const f = kids[0].tag === 0xa0 ? 1 : 0;   // [0] version is optional
   const [from, until] = derKids(b, kids[f + 3]).map(n => derTime(b, n));
-  if (Date.now() < from || Date.now() > until) return null;
+  if (Date.now() < from || Date.now() > until) { console.log('alexa: cert out of date', certUrl, new Date(from), new Date(until)); return null; }
   const spki = kids[f + 5];
   const key = await crypto.subtle.importKey('spki', b.slice(spki.start, spki.end), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
   alexaCerts.set(u.href, { key, until: Math.min(until, Date.now() + 3600000) });
@@ -597,13 +597,13 @@ async function alexaVoice(request, env, ctx, url) {   // GET /alexa/voice.mp3?t=
 const xmlEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 async function alexa(request, env, ctx, url) {
   const t0 = Date.now(), body = await request.text();
-  if (!(await alexaSigned(request, env, body))) return new Response('bad signature', { status: 400 });
+  if (!(await alexaSigned(request, env, body))) { console.log('alexa: bad signature', request.headers.get('SignatureCertChainUrl'), [...request.headers.keys()].join(',')); return new Response('bad signature', { status: 400 }); }
   let it;
   try { it = JSON.parse(body); } catch (e) { return new Response('bad json', { status: 400 }); }
   const req = it.request || {}, sys = it.context?.System || {};
-  if (Math.abs(Date.now() - Date.parse(req.timestamp || 0)) > 150000) return new Response('too old', { status: 400 });
+  if (Math.abs(Date.now() - Date.parse(req.timestamp || 0)) > 150000) { console.log('alexa: too old', req.timestamp); return new Response('too old', { status: 400 }); }
   const appId = it.session?.application?.applicationId || sys.application?.applicationId;
-  if (env.ALEXA_SKILL_ID && appId !== env.ALEXA_SKILL_ID) return new Response('not robo', { status: 400 });
+  if (env.ALEXA_SKILL_ID && appId !== env.ALEXA_SKILL_ID) { console.log('alexa: other skill', appId); return new Response('not robo', { status: 400 }); }
   const user = 'alexa:' + String(it.session?.user?.userId || sys.user?.userId || 'someone').slice(-40);
   // his own voice when it's ready in time (alexa waits 8 seconds max), alexa's voice if not
   const say = async (text, budget) => {
