@@ -405,6 +405,7 @@ export default {
       }
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       // the vita app is too big to carry in the worker (3 MB limit), so it lives on the github release
+      if (path === '/3ds/robo.cia') return Response.redirect('https://github.com/damonite-dev/robo/releases/download/3ds/robo.cia', 302);   // same: too big to carry, lives on the release
       if (path === '/vita/robo.vpk') return Response.redirect('https://github.com/damonite-dev/robo/releases/download/vita/robo.vpk', 302);
       if (path === '/android/robo.apk') return APK ? new Response(fromB64(APK), { headers: { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="robo.apk"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
       if (path === '/pd/robo-playdate.zip') return PDZIP ? new Response(fromB64(PDZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-playdate.zip"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });

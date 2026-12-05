@@ -545,7 +545,8 @@ static void blendPx(u32 *d, u32 col, float a) {
     int b = ((s >> 16) & 255) + (int)(((int)((col >> 16) & 255) - (int)((s >> 16) & 255)) * a);
     *d = (u32)r | ((u32)g << 8) | ((u32)b << 16) | 0xFF000000u;
 }
-// fill a convex shape (screen coords), 4 sub-rows per pixel row + fractional span ends = smooth edges
+// fill a shape (screen coords), 4 sub-rows per pixel row + fractional span ends = smooth edges.
+// even-odd: fills between each pair of edge crossings, so it works for shapes that aren't convex too (the mouth)
 static void fillConvexScreen(const float *p, int n, u32 col, float alpha) {
     if (n < 3) return;
     float ymin = 1e9f, ymax = -1e9f;
@@ -556,28 +557,31 @@ static void fillConvexScreen(const float *p, int n, u32 col, float alpha) {
     for (int y = y0; y <= y1; y++) {
         int lo = SW, hi = -1;
         for (int sub = 0; sub < 4; sub++) {
-            float sy = y + (sub + .5f) / 4, xl = 1e9f, xr = -1e9f;
-            for (int i = 0; i < n; i++) {
+            float sy = y + (sub + .5f) / 4, xs[64]; int nx = 0;
+            for (int i = 0; i < n && nx < 64; i++) {
                 float ax = p[2 * i], ay = p[2 * i + 1], bx = p[2 * ((i + 1) % n)], by = p[2 * ((i + 1) % n) + 1];
                 if ((ay <= sy && by > sy) || (by <= sy && ay > sy)) {
                     float x = ax + (sy - ay) * (bx - ax) / (by - ay);
-                    if (x < xl) xl = x;
-                    if (x > xr) xr = x;
+                    int k = nx++;
+                    while (k > 0 && xs[k - 1] > x) { xs[k] = xs[k - 1]; k--; }   // keep them sorted
+                    xs[k] = x;
                 }
             }
-            if (xl > xr) continue;
-            if (xl < 0) xl = 0;
-            if (xr > SW) xr = SW;
-            if (xl >= xr) continue;
-            int il = (int)xl, ir = (int)xr;
-            if (il == ir) cov[il] += (xr - xl) * .25f;
-            else {
-                cov[il] += (1 - (xl - il)) * .25f;
-                for (int x = il + 1; x < ir; x++) cov[x] += .25f;
-                if (ir < SW) cov[ir] += (xr - ir) * .25f;
+            for (int s = 0; s + 1 < nx; s += 2) {
+                float xl = xs[s], xr = xs[s + 1];
+                if (xl < 0) xl = 0;
+                if (xr > SW) xr = SW;
+                if (xl >= xr) continue;
+                int il = (int)xl, ir = (int)xr;
+                if (il == ir) cov[il] += (xr - xl) * .25f;
+                else {
+                    cov[il] += (1 - (xl - il)) * .25f;
+                    for (int x = il + 1; x < ir; x++) cov[x] += .25f;
+                    if (ir < SW) cov[ir] += (xr - ir) * .25f;
+                }
+                if (il < lo) lo = il;
+                if ((ir < SW ? ir : SW - 1) > hi) hi = ir < SW ? ir : SW - 1;
             }
-            if (il < lo) lo = il;
-            if ((ir < SW ? ir : SW - 1) > hi) hi = ir < SW ? ir : SW - 1;
         }
         u32 *row = FB + (size_t)y * STRIDE;
         for (int x = lo; x <= hi; x++) { blendPx(row + x, col, fminf(1, cov[x]) * alpha); cov[x] = 0; }
