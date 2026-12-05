@@ -283,7 +283,7 @@ setInterval(tick, 1000); tick();
 // ---- Face: every value glides toward its target, so expressions morph ----
 // w,h: eye size  lt: top lid  a: lid slant (+ angry, - sad)  lb: happy lower lid
 // mw: mouth width  mc: smile curve  mo: mouth open
-const base = { w: 76, h: 100, wr: 0, hr: 0, lt: 0, a: 0, lb: 0, mw: 56, mc: 14, mo: 0, mx: 0, tilt: 0, ox: 0, oy: 0, cross: 0 };
+const base = { w: 76, h: 100, wr: 0, hr: 0, lt: 0, a: 0, lb: 0, mw: 56, mc: 14, mo: 0, mx: 0, tilt: 0, ox: 0, oy: 0, cross: 0, sq: 0 };   // sq: eyes squeezed shut into > <
 const looks = {
   neutral: {},
   happy: { lb: .38, mc: 22, mw: 66 },
@@ -307,7 +307,8 @@ const looks = {
   booting: { w: 70, h: 8, mw: 10, mc: 0, mo: 0 },
   excited: { w: 88, h: 112, mc: 22, mw: 70, mo: 22 },
   wink: { hr: -92, lb: .1, mc: 22, mw: 62 },
-  dizzy: { h: 66, w: 66, hr: 30, mw: 40, mc: -6, mo: 10 }
+  dizzy: { h: 66, w: 66, hr: 30, mw: 40, mc: -6, mo: 10 },
+  ouch: { sq: 1, mw: 56, mc: -12, mo: 12 }   // hit: eyes squeezed shut > <, gritted grimace (the 404 page)
 };
 const cur = { ...base, x: 0, y: 0, ...bootShape(0) };   // start as the thin line
 const BOOT = 3300;
@@ -357,7 +358,7 @@ function restingLook() {
 const rand = (a, b) => a + Math.random() * (b - a);
 
 face.innerHTML = '<g id="all"><g id="eL"></g><g id="eR"></g><path id="mouth" style="fill:var(--robo);stroke:var(--robo)" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/><g id="dots" style="fill:var(--robo)" opacity="0"><circle cx="170" r="7"/><circle cx="200" r="7"/><circle cx="230" r="7"/></g><text id="bang" x="338" y="62" style="fill:var(--robo)" font-size="54" font-weight="700" opacity="0">!</text><text id="zzz" style="fill:var(--robo)" font-size="28" font-weight="700">z z</text></g>';
-for (const id of ['eL', 'eR']) $(id).innerHTML = '<rect style="fill:var(--robo)"/><path fill="#05090b"/><path fill="#05090b"/>';
+for (const id of ['eL', 'eR']) $(id).innerHTML = '<rect style="fill:var(--robo)"/><path fill="#05090b"/><path fill="#05090b"/><path fill="none" style="stroke:var(--robo)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>';
 
 // face styles: eye shape. colors are just css
 const STYLES = { classic: { w: 1, h: 1, r: .44 }, round: { w: .92, h: .74, r: .5 }, tall: { w: .74, h: 1.18, r: .44 }, wide: { w: 1.32, h: .62, r: .44 }, pixel: { w: 1, h: 1, r: .06 } };
@@ -367,7 +368,10 @@ function drawEye(g, cx, cy, w, h, side, blink) {
   w *= eyeStyle.w; h *= eyeStyle.h;
   h = Math.max(7, h * (1 - blink)); w *= 1 + blink * .12;
   const x = cx - w / 2, y = cy - h / 2, r = Math.min(w, h) * eyeStyle.r;
-  const [rect, top, bottom] = g.children;
+  const [rect, top, bottom, sq] = g.children;
+  rect.setAttribute('opacity', 1 - cur.sq);   // squeezed shut: the eye fades into a > (left) or < (right)
+  sq.setAttribute('opacity', cur.sq);
+  sq.setAttribute('d', cur.sq < .01 ? '' : `M${cx + side * 24} ${cy - 26} L${cx - side * 22} ${cy} L${cx + side * 24} ${cy + 26}`);
   rect.setAttribute('x', x); rect.setAttribute('y', y); rect.setAttribute('width', w); rect.setAttribute('height', h); rect.setAttribute('rx', r);
   const mid = y + h * cur.lt, slant = -h * cur.a * side;
   top.setAttribute('d', cur.lt < .01 && Math.abs(cur.a) < .01 ? '' : `M${x-8} ${y-40} H${x+w+8} V${mid + slant/2} L${x-8} ${mid - slant/2} Z`);
@@ -418,6 +422,7 @@ function frame(t) {
   if (pointer) look = pointer;
   if (name === 'shy') look = { x: -30, y: 14 };
   if (name === 'dizzy') look = { x: Math.cos(t / 90) * 22, y: Math.sin(t / 90) * 14 };
+  if (name === 'ouch') look = { x: Math.sin(t / 22) * 6, y: 4 };   // a little wince-shake
   if (pull > .03) look = { x: Math.sin(t / 700) * 8, y: -26 };
 
   if (t - wokeAt < 1200) look = { x: (t - wokeAt < 500 ? Math.sin(t / 25) * 7 : 0), y: -14 };
@@ -529,6 +534,8 @@ const KAI = false;   // true in the kaios app build
 // ?face: just his face, nothing else (for the landing page). no talking, no mic, no menus, no sounds
 const FACE_ONLY = /[?&]face\b/.test(location.search);
 if (FACE_ONLY) document.documentElement.classList.add('faceonly');
+// the page around his face (the 404 page) can tell him how he feels: postMessage({ feel: 'dizzy', ms: 3000 })
+if (FACE_ONLY) addEventListener('message', e => { const d = e.data; if (e.origin === location.origin && d && looks[d.feel]) feel(d.feel, Math.min(+d.ms || 1500, 8000)); });
 const EMBED = /[?&]site=/.test(location.search);
 if (EMBED) document.documentElement.classList.add('embed');
 // on someone else's website (embed.js): every site gets its own daily share, so one busy site can't use up the day for everyone

@@ -115,7 +115,40 @@
     el.style.width = w + "px";
     el.style.height = Math.round(w * 0.72) + "px";
     el.innerHTML = '<iframe src="/?face&mood=curious" title="robo\'s face" scrolling="no" tabindex="-1"></iframe>';
-    return drop(el, x, { restitution: 0.2, friction: 0.7, frictionAir: 0.01, density: 0.004 }, 0.3);
+    faceFrame = el.firstChild;
+    faceBody = drop(el, x, { restitution: 0.2, friction: 0.7, frictionAir: 0.01, density: 0.004 }, 0.3);
+    return faceBody;
+  }
+
+  // how robo takes it: a knock makes him wince, a hard hit hurts (then he's sad), and enough
+  // spinning and flinging around makes him dizzy for a bit
+  var faceFrame = null, faceBody = null, woozy = 0, dizzyUntil = 0, startledAt = 0;
+  function tell(mood, ms) {
+    if (faceFrame && faceFrame.contentWindow) faceFrame.contentWindow.postMessage({ feel: mood, ms: ms }, location.origin);
+  }
+  function wobble(now) {                          // every frame: add up how much he's been spun and flung
+    if (!faceBody) return;
+    var spin = Math.abs(faceBody.angularVelocity), speed = faceBody.speed;
+    woozy = woozy * 0.993 + spin + (speed > 6 ? speed / 120 : 0);
+    if (woozy > 16 && now > dizzyUntil) {         // about two and a half spins, or a lot of throwing, in a few seconds
+      dizzyUntil = now + 4000;
+      woozy = 0;
+      tell("dizzy", 4000);
+    }
+  }
+  function bumped(e) {
+    if (!faceBody) return;
+    var now = performance.now();
+    e.pairs.forEach(function (p) {
+      if (p.bodyA !== faceBody && p.bodyB !== faceBody) return;
+      var a = p.bodyA.velocity, b = p.bodyB.velocity, hit = Math.hypot(a.x - b.x, a.y - b.y);
+      woozy += hit * 0.4;
+      if (hit < 4 || now < dizzyUntil || now - startledAt < 500) return;   // dizzy wins; don't flicker
+      startledAt = now;
+      if (hit < 9) return tell("ouch", 700);                                 // a knock: wince
+      tell("ouch", 1400);                                                    // a real hit: ow, then sad about it
+      setTimeout(function () { if (performance.now() > dizzyUntil && performance.now() - startledAt >= 1300) tell("sad", 2200); }, 1350);
+    });
   }
 
   // plain tiles
@@ -137,7 +170,11 @@
   mouse.pixelRatio = 1;
   var grab = M.MouseConstraint.create(engine, { mouse: mouse, constraint: { stiffness: 0.2, damping: 0.1 } });
   C.add(world, grab);
-  M.Events.on(grab, "startdrag", function () { box.classList.add("grabbing"); });
+  M.Events.on(grab, "startdrag", function (e) {
+    box.classList.add("grabbing");
+    if (e.body && e.body === faceBody && performance.now() > dizzyUntil) tell("surprised", 900);   // picked up: whoa
+  });
+  M.Events.on(engine, "collisionStart", bumped);
   M.Events.on(grab, "enddrag", function () { box.classList.remove("grabbing"); });
 
   function draw() {
@@ -151,7 +188,7 @@
   function frame(t) {
     var dt = Math.min(t - (last || t), 32);
     last = t;
-    if (dt > 0) E.update(engine, dt);
+    if (dt > 0) { E.update(engine, dt); wobble(t); }
     draw();
     requestAnimationFrame(frame);
   }
