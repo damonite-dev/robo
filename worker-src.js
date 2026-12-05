@@ -4,7 +4,8 @@ const PAGE = __PAGE__;
 const ICONS = __ICONS__;
 const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifest
 const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
-const LANDING = __LANDING__;  // robo's landing page (/about)
+const LANDING = __LANDING__;
+const LITE = __LITE__;        // robo lite (/lite): old-school js for ancient browsers (windows phone, old kindles...)  // robo's landing page (/about)
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
 const APK = __APK__;          // robo for android (android/robo.apk, base64), for sideloading. '' = not built
 const PDZIP = __PDZIP__;      // robo for playdate (Robo.pdx zipped), for sideloading. '' = not built
@@ -235,8 +236,8 @@ async function voice(env, words, pcm) {
   return reply(fromB64(b64.replace(/^data:[^,]*,/, '')), 200, 'audio/mpeg');
 }
 // ?pcm=1: raw 16-bit 16khz mono audio instead of mp3 (the 3ds can play that straight up)
-async function speak(request, env, ctx, pcm) {
-  const { text } = await request.json();
+async function speak(request, env, ctx, pcm, given) {
+  const text = given !== undefined ? given : (await request.json()).text;
   const type = pcm ? 'audio/L16; rate=16000' : 'audio/mpeg';
   const words = String(text || '').slice(0, 600).trim();
   if (!words) return reply({}, 400);
@@ -405,6 +406,7 @@ export default {
         }
         catch (e) { return reply({ voice_problem: e.message }, 500); }
       }
+      if (path === '/lite' || path === '/lite/') return new Response(LITE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       // the vita app is too big to carry in the worker (3 MB limit), so it lives on the github release
       // too big to carry in the worker: they live on github releases, and the worker passes them through (no redirect, so FBI's QR install gets the file straight)
@@ -434,6 +436,11 @@ export default {
     // everything else is robo's brain. if you set a ROBO_KEY secret, only people with the key can use it
     if (env.ROBO_KEY && !sameKey(request.headers.get('X-Robo-Key') || '', env.ROBO_KEY)) return reply({ error: 'wrong robo key' }, 401);
     if (request.method === 'GET' && path === '/api/tags') { const back = await tiredUntil(); return reply({ models: [{ name: 'llama-cloud' }], tired: !!back, back, backIn: back ? Math.max(0, Math.round((back - Date.now()) / 1000)) : 0 }); }   // free check, no ai used
+    if (request.method === 'GET' && path === '/voice.mp3') {   // robo lite: old browsers play his voice from a plain link
+      const slow = await tooMuch(request, env, '/speak', url); if (slow) return slow;
+      try { return await speak(request, env, ctx, false, url.searchParams.get('text') || ''); }
+      catch (e) { if (OUT.test(e.message)) markTired(ctx); return reply({}, 500); }
+    }
     if (request.method !== 'POST') return reply({}, 404);
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BYTES) return reply({}, 413);
     const slow = await tooMuch(request, env, path, url);

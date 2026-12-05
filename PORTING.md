@@ -83,6 +83,7 @@ curl -X POST https://robo.damonite.com/ask -H "Content-Type: audio/wav" -H "X-Ro
 
 - **push to talk.** hold a button, talk, let go. don't stream the mic to `/ask` all the time. every `/ask` uses real brain power and the whole world shares one free pool a day.
 - **don't change who he is.** he's a chill, friendly little robot buddy. not "an ai assistant", no robot beeps, short answers. the cloud already handles his personality, so don't add your own system prompt.
+- no mic? send `{"text": "..."}` as json (`Content-Type: application/json`) to `/ask` instead of a wav. typing works too.
 - old devices that can't do modern https: they can't talk to him directly yet. use a newer device for now.
 - when he's asleep, let him sleep. don't retry `/ask` in a loop.
 
@@ -93,6 +94,7 @@ curl -X POST https://robo.damonite.com/ask -H "Content-Type: audio/wav" -H "X-Ro
 | where | how | folder |
 |---|---|---|
 | any browser | the website | `robo-dash.html` |
+| ancient browsers (Windows Phone, old Kindles) | robo lite, type to talk | `lite.html` |
 | KaiOS flip phones | web app | `kaios`, `build_kaios.py` |
 | Playdate | Lua | `playdate/` |
 | modded 3DS | C, libctru + citro2d | `3ds/` |
