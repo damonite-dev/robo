@@ -13,6 +13,9 @@ page = page.replace('const CLOUD_PAGE = false;', 'const CLOUD_PAGE = true;')   #
 for name, value in {'__PAGE__': page, '__MANIFEST__': srv.MANIFEST.decode(), '__SW__': srv.WORKER.decode()}.items():
     assert src.count(name) == 1; src = src.replace(name, json.dumps(value))
 src = src.replace('__ICONS__', json.dumps(icons))
+# robo basic's faces (made by basic/faces.py, small enough to keep in git)
+basicpics = {f.stem: base64.b64encode(f.read_bytes()).decode() for f in sorted(Path('basic').glob('*.gif'))}
+assert src.count('__BASICPICS__') == 1; src = src.replace('__BASICPICS__', json.dumps(basicpics))
 
 # the kaios app, served from the worker (/kai/), so updating the worker updates the kaios app. no more zip uploads
 CLOUD = 'https://robo.damianthegenius.workers.dev'

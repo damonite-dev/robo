@@ -29,7 +29,7 @@ sealed class Face
         new float[] { W, 78, H, 12, MW, 16, MC, 0, MO, 8 },                // asleep
         new float[] { HR, -92, LB, .1f, MC, 22, MW, 62 },                  // wink
     };
-    static void Apply(float[] f, int look) { float[] kv = LOOKS[look]; for (int i = 0; i < kv.Length; i += 2) f[(int)kv[i]] = kv[i + 1]; }
+    public static void Apply(float[] f, int look) { float[] kv = LOOKS[look]; for (int i = 0; i < kv.Length; i += 2) f[(int)kv[i]] = kv[i + 1]; }
 
     public const int IDLE = 0, LISTENING = 1, WAITING = 2, TALKING = 3, SLEEPING = 4;
     public const float BOOT = 3300, BOOT_SPEED = 1.75f;   // power-on: thin line of light -> two eyes -> look around -> hop
@@ -54,7 +54,8 @@ sealed class Face
     public float voiceLevel, micLevel, breathe;
     public int emotion = -1; long emotionUntil;
     float glanceX, glanceY;
-    long nextGlance, nextBlink = 1500, nextIdle = 8000, thinkFrom, blinkStart = -1000;
+    long nextGlance, nextBlink = 1500, nextIdle = 8000, thinkFrom;
+    public long blinkStart = -1000;
     public long lastActive;
     public bool padOn; public float padX, padY;   // the mouse = where he looks
     long bootAt = long.MaxValue;
