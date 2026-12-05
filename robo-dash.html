@@ -184,7 +184,57 @@
     </div>
     <div id="handle"></div>
   </div>
+<!-- watchdog start -->
+<script id="watchdog">
+// the watchdog: plain old javascript on purpose (es3: var, function, no arrows), so even ancient browsers run it.
+// if robo's main code can't run (browser too old) or gets stuck while loading, say so clearly instead of sitting at 0% forever.
+(function () {
+  var firstError = '', shown = false, lastPct = '', sameFor = 0, ticks = 0;
+  var oldHandler = window.onerror;
+  window.onerror = function (msg, src, line) {
+    if (!firstError) firstError = String(msg).replace(/^Uncaught /, '') + (line ? ' (line ' + line + ')' : '');
+    return oldHandler ? oldHandler.apply(this, arguments) : false;
+  };
+  if (window.addEventListener) window.addEventListener('unhandledrejection', function (e) {
+    if (!firstError && e && e.reason) firstError = String(e.reason.message || e.reason);
+  });
+  function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function say(title, body) {
+    if (shown) return; shown = true;
+    var bar = document.getElementById('bootbar');
+    if (bar) bar.style.display = 'none';
+    var box = document.createElement('div');
+    // plain inline styles: old browsers may not understand the page's css at all
+    box.style.cssText = 'position:absolute;left:0;top:30%;width:100%;text-align:center;color:#6dffb0;font-family:Consolas,Monaco,monospace;font-size:16px;line-height:1.6;z-index:99;';
+    box.innerHTML = '<b style="font-size:20px">' + esc(title) + '</b><br>' + body +
+      (firstError ? '<br><span style="color:#9bb8ad;font-size:12px">error: ' + esc(firstError.slice(0, 160)) + '</span>' : '') +
+      '<br><br><a href="/basic" target="_top" style="color:#6dffb0">try robo basic</a> (works on anything)' +
+      ' &nbsp;|&nbsp; <a href="javascript:location.reload()" style="color:#6dffb0">reload</a>';
+    (document.body || document.documentElement).appendChild(box);
+  }
+  var timer = setInterval(function () {
+    ticks++;
+    var bar = document.getElementById('bootbar'), pct = document.getElementById('bootpct');
+    if (window.roboStarted && (!bar || !bar.parentNode)) { clearInterval(timer); return; }   // loaded fine
+    if (!window.roboStarted && ticks >= 4) {   // 4s in and his code never even started: it couldn't run here
+      clearInterval(timer);
+      say("robo can't run on this browser", 'his code needs a newer browser than this one.');
+      return;
+    }
+    if (!pct || shown) return;
+    var now = pct.innerHTML;
+    sameFor = now === lastPct ? sameFor + 1 : 0; lastPct = now;
+    // started but the bar stopped moving: something broke (quick if we saw an error, otherwise give slow stuff time)
+    if ((firstError && sameFor >= 3) || sameFor >= 20) {
+      clearInterval(timer);
+      say('robo got stuck loading', now === '0%' ? 'he stopped before he got going.' : 'he stopped at ' + esc(now) + '.');
+    }
+  }, 1000);
+})();
+</script>
+<!-- watchdog end -->
 <script>
+window.roboStarted = true;   // the watchdog above checks this: if it never gets set, this code couldn't run here
 const $ = id => document.getElementById(id);
 function tile(el, label, on) { el.innerHTML = '<span>' + label + '</span><i>' + (on ? 'on' : 'off') + '</i>'; el.classList.toggle('on', on); }
 addEventListener('error', e => { $('status').textContent = 'Error: ' + e.message; });

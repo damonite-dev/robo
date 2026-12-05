@@ -14,6 +14,9 @@ if len(sys.argv) > 1:   # python build_kaios.py https://robo.you.workers.dev  ->
     page = page.replace(old, "")   # ignore any old saved address
     page = page.replace('<form id="brain">', '<form id="brain" hidden>')   # no url / robo key boxes
 page = '\n'.join(l for l in page.split('\n') if 'rel="manifest"' not in l)
+# the website's old-browser watchdog is inline code, which kaios won't run (and kaios 4 is new enough anyway)
+a, b = page.index('<!-- watchdog start -->'), page.index('<!-- watchdog end -->') + len('<!-- watchdog end -->')
+page = page[:a] + page[b:]
 # kaios apps can't run code written inside the page (security rule), so his code goes in its own file
 start, end = page.index('<script>'), page.index('</script>')
 (out / 'app.js').write_text(page[start + len('<script>'):end])
