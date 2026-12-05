@@ -27,3 +27,4 @@ android/build/
 android/*.apk
 *.jks
 android/*.idsig
+3ds/*.cia
