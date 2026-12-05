@@ -21,9 +21,9 @@ out = here / 'build'
 shutil.rmtree(out, ignore_errors=True); (out / 'classes').mkdir(parents=True); (out / 'dex').mkdir()
 
 run(bt / f'aapt2{exe}', 'compile', '--dir', here / 'res', '-o', out / 'res.zip')
-run(bt / f'aapt2{exe}', 'link', '-o', out / 'base.apk', '-I', jar, '--manifest', here / 'AndroidManifest.xml', out / 'res.zip')
-srcs = [str(p) for p in (here / 'src').rglob('*.java')]
-run(jdk / 'bin' / f'javac{exe}', '-source', '8', '-target', '8', '-bootclasspath', jar, '-classpath', jar, '-Xlint:-options', '-d', out / 'classes', *srcs)
+run(bt / f'aapt2{exe}', 'link', '-o', out / 'base.apk', '-I', jar, '--manifest', here / 'AndroidManifest.xml', '--java', out / 'gen', out / 'res.zip')
+srcs = [str(p) for p in (here / 'src').rglob('*.java')] + [str(p) for p in (out / 'gen').rglob('*.java')]
+run(jdk / 'bin' / f'javac{exe}', '-source', '8', '-target', '8', '-bootclasspath', jar, '-classpath', jar, '-Xlint:-options', '-Xlint:-deprecation', '-d', out / 'classes', *srcs)
 run(bt / f'd8{bat}', '--release', '--min-api', '24', '--lib', jar, '--output', out / 'dex', *[str(p) for p in (out / 'classes').rglob('*.class')])
 
 shutil.copy(out / 'base.apk', out / 'unsigned.apk')
