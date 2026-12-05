@@ -1,6 +1,6 @@
 -- robo on the playdate
 -- hold A to talk. crank to pet him (too fast and he gets dizzy). B shuts him up.
--- menu button: voice, eye style, weather city (the clock and weather show under him)
+-- menu button: voice, eye style, weather city. the clock and weather show on the left while the menu is open
 import "CoreLibs/graphics"
 import "CoreLibs/keyboard"
 import "CoreLibs/timer"
@@ -25,7 +25,8 @@ local saved = pd.datastore.read() or {}
 local voiceOn = saved.voice ~= false
 local eyes = STYLES[saved.eyes or ""] and saved.eyes or "classic"
 local city = saved.city or ""
-local function save() pd.datastore.write({ voice = voiceOn, eyes = eyes, city = city }) end
+local talked = saved.talked == true   -- the "hold A to talk" hint goes away once you know
+local function save() pd.datastore.write({ voice = voiceOn, eyes = eyes, city = city, talked = talked }) end
 local askCity   -- below: opens the keyboard
 local menu = pd.getSystemMenu()
 menu:addCheckmarkMenuItem("voice", voiceOn, function(on) voiceOn = on; save() end)
@@ -494,11 +495,6 @@ end
 
 local DAYS <const> = { "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday" }   -- playdate weekdays start on monday
 local MONTHS <const> = { "jan", "feb", "mar", "apr", "may", "june", "july", "aug", "sept", "oct", "nov", "dec" }
-local function lowerClock()   -- "4:05 pm - sat, dec 5"
-  local t = pd.getTime()
-  local h = t.hour % 12; if h == 0 then h = 12 end
-  return string.format("%d:%02d %s - %s, %s %d", h, t.minute, t.hour < 12 and "am" or "pm", (DAYS[t.weekday] or ""):sub(1, 3), MONTHS[t.month] or "", t.day)
-end
 
 local function drawWords()
   if text == "" and mode ~= "listening" then return end
@@ -510,12 +506,28 @@ local function drawWords()
 end
 
 local function drawHint(booting)
-  if booting or mode ~= "idle" or text ~= "" or pd.keyboard.isVisible() then return end
-  gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
   if city ~= "" and now() - (weatherAt or -1e9) > 30 * 60000 then fetchWeather() end
-  gfx.drawTextAligned(lowerClock(), 200, 194, kTextAlignment.center)
-  gfx.drawTextAligned(city == "" and "hold Ⓐ to talk" or textSafe(weather ~= "" and weather or city), 200, 216, kTextAlignment.center)
+  if talked or booting or mode ~= "idle" or text ~= "" or pd.keyboard.isVisible() then return end
+  gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
+  gfx.drawTextAligned("hold Ⓐ to talk", 200, 216, kTextAlignment.center)
   gfx.setImageDrawMode(gfx.kDrawModeCopy)
+end
+
+-- the menu button: the left half of the screen shows the time, date and weather (like the website's menu)
+function pd.gameWillPause()
+  local img = gfx.image.new(400, 240, gfx.kColorBlack)
+  local t = pd.getTime()
+  local h = t.hour % 12; if h == 0 then h = 12 end
+  gfx.pushContext(img)
+  gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
+  local big = gfx.getSystemFont(gfx.font.kVariantBold)
+  gfx.setFont(big)
+  gfx.drawTextAligned(string.format("%d:%02d %s", h, t.minute, t.hour < 12 and "am" or "pm"), 100, 70, kTextAlignment.center)
+  gfx.setFont(gfx.getSystemFont())
+  gfx.drawTextAligned(string.format("%s, %s %d", DAYS[t.weekday] or "", MONTHS[t.month] or "", t.day), 100, 100, kTextAlignment.center)
+  gfx.drawTextInRect(city == "" and "no weather city yet" or textSafe(weather ~= "" and weather:gsub(" %- H ", "\nH ") or city), 10, 136, 180, 60, nil, "...", kTextAlignment.center)
+  gfx.popContext()
+  pd.setMenuImage(img)
 end
 
 -- if he went to sleep, check every few minutes if he's back
@@ -634,6 +646,7 @@ function pd.update()
       feel("sleepy", 1800)   -- cracks one eye open, then back to sleep
     elseif mode ~= "waiting" then
       bootAt = -1e9         -- skip the power-on if you're already talking to him
+      if not talked then talked = true; save() end
       startListening()
     end
   end

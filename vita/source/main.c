@@ -60,7 +60,7 @@ static const char *STYLE_NAMES[] = { "classic", "round", "tall", "wide", "pixel"
 static const float STYLES[][3] = { { 1, 1, .44f }, { .92f, .74f, .5f }, { .74f, 1.18f, .44f }, { 1.32f, .62f, .44f }, { 1, 1, .06f } };   // width, height, roundness
 #define NSTYLES 5
 static int colorPick = 0, stylePick = 0;
-static bool cleanLook = false;   // true = no clock/weather under his face
+static bool cleanLook = false;   // true = just his face, no hints at the bottom
 static char city[64] = "";
 static bool voicePref = true, noSound = false;   // what they picked. voiceOn is forced off when there's no sound: don't save that
 #define SETTINGS_FILE "ux0:data/robo/settings.txt"
@@ -777,11 +777,11 @@ static void drawLoader(u64 t) {
 }
 
 // ---------- the menu: SELECT ----------
-enum { M_VOICE, M_COLOR, M_EYES, M_CITY, M_CLOCK, M_DONE, NMENU };
+enum { M_VOICE, M_COLOR, M_EYES, M_CITY, M_CLEAN, M_DONE, NMENU };
 static bool menuOpen = false; static int menuSel = 0;
 #define MENU_X 640
 #define MENU_W 300
-#define MENU_Y 110
+#define MENU_Y 136
 #define MENU_ROW 52
 static void menuLabel(int i, char *out, size_t n) {
     switch (i) {
@@ -789,7 +789,7 @@ static void menuLabel(int i, char *out, size_t n) {
         case M_COLOR: snprintf(out, n, "color:  < %s >", COLOR_NAMES[colorPick]); break;
         case M_EYES:  snprintf(out, n, "eyes:  < %s >", STYLE_NAMES[stylePick]); break;
         case M_CITY:  snprintf(out, n, "weather: %s", city[0] ? city : "set city"); break;
-        case M_CLOCK: snprintf(out, n, "clock + weather: %s", cleanLook ? "off" : "on"); break;
+        case M_CLEAN: snprintf(out, n, "clean look: %s", cleanLook ? "on" : "off"); break;
         default:      snprintf(out, n, "done"); break;
     }
 }
@@ -832,7 +832,7 @@ static void menuAct(int i, int dir) {   // dir: -1 = left, +1 = right or X
         case M_COLOR: colorPick = (colorPick + dir + NCOLORS) % NCOLORS; applyLook(); feel(L_HAPPY, 900); break;
         case M_EYES:  stylePick = (stylePick + dir + NSTYLES) % NSTYLES; feel(L_HAPPY, 900); break;
         case M_CITY:  if (dir > 0) askCity(); return;
-        case M_CLOCK: cleanLook = !cleanLook; break;
+        case M_CLEAN: cleanLook = !cleanLook; break;
         default:      if (dir > 0) menuOpen = false; return;
     }
     saveSettings();
@@ -847,10 +847,15 @@ static void pill(float x, float y, float w, float h, u32 col, float alpha) {
     for (int i = 0; i <= 12; i++) { float a = (-90 + i * 15) * (float)M_PI / 180; p[2 * n] = x + w - r + cosf(a) * r; p[2 * n + 1] = y + r + sinf(a) * r; n++; }
     fillConvexScreen(p, n, col, alpha);
 }
+static void menuClock(char *time_, size_t tn, char *date, size_t dn);
 static void drawMenu(void) {
     char label[96];
     rectFill(MENU_X - 16, 0, SW - MENU_X + 16, SH, C_BG, 1);
-    drawText("settings", MENU_X + 12, MENU_Y - 60, 24, C_ROBO, 1, -1, 2000);
+    char tm_[24], date[64];
+    menuClock(tm_, sizeof tm_, date, sizeof date);
+    drawText(tm_, MENU_X + 12, 14, 40, C_ROBO, 1, -1, 2000);
+    drawText(date, MENU_X + 14, 72, 18, C_DIM, 1, -1, 2000);
+    drawText(!city[0] ? "no weather city yet" : wxLine[0] ? wxLine : city, MENU_X + 14, 98, 18, city[0] ? C_ROBO : C_DIM, 1, -1, 2000);
     for (int i = 0; i < NMENU; i++) {
         float y = MENU_Y + i * MENU_ROW;
         if (i == menuSel) pill(MENU_X, y, MENU_W, MENU_ROW - 8, C_ROBO, .2f);
@@ -859,13 +864,14 @@ static void drawMenu(void) {
     }
     drawText("SELECT or O: close", MENU_X + 12, MENU_Y + NMENU * MENU_ROW + 8, 16, C_DIM, 1, -1, 2000);
 }
-static void lowerClock(char *out, size_t n) {   // "4:05 pm · saturday, december 5"
+static void menuClock(char *time_, size_t tn, char *date, size_t dn) {   // "4:05 pm", "saturday, december 5"
     static const char *days[] = { "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday" };
     static const char *months[] = { "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december" };
     SceDateTime d;
-    if (sceRtcGetCurrentClockLocalTime(&d) < 0) { out[0] = 0; return; }
+    if (sceRtcGetCurrentClockLocalTime(&d) < 0) { time_[0] = date[0] = 0; return; }
     int h = d.hour % 12; if (!h) h = 12;
-    snprintf(out, n, "%d:%02d %s \xC2\xB7 %s, %s %d", h, d.minute, d.hour < 12 ? "am" : "pm", days[sceRtcGetDayOfWeek(d.year, d.month, d.day) % 7], months[(d.month + 11) % 12], d.day);
+    snprintf(time_, tn, "%d:%02d %s", h, d.minute, d.hour < 12 ? "am" : "pm");
+    snprintf(date, dn, "%s, %s %d", days[sceRtcGetDayOfWeek(d.year, d.month, d.day) % 7], months[(d.month + 11) % 12], d.day);
 }
 
 // ---------- main ----------
@@ -1028,14 +1034,8 @@ int main(void) {
         else {
             if (mode == LISTENING) drawText("listening... let go of X when you're done", (int)CX, 390, 26, C_DIM, 1, 0, 820);
             else if (text[0]) drawText(shownText(t), (int)CX, 352, 28, C_ROBO, 1, 0, 820);
-            else if (!cleanLook && !(bootAt != UINT64_MAX && t >= bootAt && t - bootAt < BOOT * BOOT_SPEED)) {   // clock, date and weather, like the website
-                char clk[96]; lowerClock(clk, sizeof clk);
-                drawText(clk, (int)CX, 414, 24, C_ROBO, 1, 0, 900);
-                drawText(!city[0] ? "press SELECT to set a weather city" : wxLine[0] ? wxLine : city, (int)CX, 450, 20, C_DIM, 1, 0, 900);
-            }
-            else if (mode == IDLE) drawText("hold X to talk", (int)CX, 480, 22, C_DIM, 1, 0, 820);
-            drawText(!cleanLook && mode == IDLE && !text[0] ? "hold X to talk   \xC2\xB7   SELECT menu" : "SELECT menu", 18, 510, 17, C_DIM, 1, -1, 900);
-            drawText(voiceOn ? "triangle  voice: on" : "triangle  voice: off", SW - 18, 510, 17, C_DIM, 1, 1, 900);
+            if (!cleanLook) drawText("SELECT  menu", 18, 510, 17, C_DIM, 1, -1, 900);
+            if (!cleanLook) drawText(voiceOn ? "triangle  voice: on" : "triangle  voice: off", SW - 18, 510, 17, C_DIM, 1, 1, 900);
             if (menuOpen) drawMenu();
         }
         vita2d_end_drawing();
