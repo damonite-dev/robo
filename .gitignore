@@ -28,3 +28,9 @@ android/*.apk
 *.jks
 android/*.idsig
 3ds/*.cia
+windows/robo.exe
+windows/*.build
+windows/Build.cs
+windows/robo.ico
+windows/*.new
+windows/*.old

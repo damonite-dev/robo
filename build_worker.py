@@ -65,7 +65,7 @@ if not oldm:   # older worker builds packed just the 3ds as DS3
     d = re.search(r'^const DS3 = (\{.*?\});', oldsrc, re.M)
     if d and json.loads(d.group(1)).get('build'): oldapps['3ds'] = {'file': 'robo.3dsx', **json.loads(d.group(1))}
 apps = {}
-for device, folder, file in (('3ds', '3ds', 'robo.3dsx'), ('switch', 'switch', 'robo.nro')):
+for device, folder, file in (('3ds', '3ds', 'robo.3dsx'), ('switch', 'switch', 'robo.nro'), ('windows', 'windows', 'robo.exe')):
     if Path(folder, file).exists() and Path(folder, 'robo.build').exists():
         apps[device] = {'file': file, 'build': int(Path(folder, 'robo.build').read_text().strip()),
                         'gz': base64.b64encode(gzip.compress(Path(folder, file).read_bytes(), 9, mtime=0)).decode()}
