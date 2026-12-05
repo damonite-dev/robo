@@ -1,0 +1,56 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "robo buddy",
+      "intents": [
+        {
+          "name": "TalkIntent",
+          "slots": [{ "name": "text", "type": "ANYTHING" }],
+          "samples": ["{text}"]
+        },
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": ["bye", "goodbye", "see ya", "i'm done"] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] }
+      ],
+      "types": [
+        {
+          "name": "ANYTHING",
+          "values": [
+            { "name": { "value": "tell me a joke" } },
+            { "name": { "value": "what's up" } },
+            { "name": { "value": "how are you doing today" } },
+            { "name": { "value": "what should i eat for dinner" } },
+            { "name": { "value": "who made you" } },
+            { "name": { "value": "what's the weather like in tokyo right now" } },
+            { "name": { "value": "do you like pizza" } },
+            { "name": { "value": "i had a really long day at school" } },
+            { "name": { "value": "what is the capital of australia" } },
+            { "name": { "value": "can you help me with my homework" } },
+            { "name": { "value": "what's your favorite color" } },
+            { "name": { "value": "how far away is the moon" } },
+            { "name": { "value": "give me a fun fact" } },
+            { "name": { "value": "i'm bored" } },
+            { "name": { "value": "what game should i play" } },
+            { "name": { "value": "who won the game last night" } },
+            { "name": { "value": "how do you make pancakes" } },
+            { "name": { "value": "what time is it" } },
+            { "name": { "value": "are you alive" } },
+            { "name": { "value": "recommend me a movie" } },
+            { "name": { "value": "what's two plus two" } },
+            { "name": { "value": "why is the sky blue" } },
+            { "name": { "value": "hi" } },
+            { "name": { "value": "yeah" } },
+            { "name": { "value": "that's funny" } },
+            { "name": { "value": "tell me another one" } },
+            { "name": { "value": "what did you just say" } },
+            { "name": { "value": "my dog just ate my sock" } },
+            { "name": { "value": "what's the newest nintendo console" } },
+            { "name": { "value": "say something cool" } }
+          ]
+        }
+      ]
+    }
+  }
+}

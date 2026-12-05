@@ -528,6 +528,120 @@ async function discord(request, env, ctx, url) {
   return reply({ type: 5 });   // "robo is thinking..."
 }
 
+// ---------- alexa: robo as an alexa skill. "alexa, open robo buddy" ----------
+// setup: make a custom skill at developer.amazon.com/alexa, paste alexa/model.json in the json editor,
+// endpoint = https https://robo.damonite.com/alexa ("my development endpoint has a certificate from a trusted certificate authority"),
+// then put the skill id in cloudflare as the ALEXA_SKILL_ID variable so nobody else's skill can use him.
+// amazon signs every request; we check it with the cert amazon hosts on s3 (only amazon can put files there).
+// his voice: aura's mp3 is already what alexa wants (mpeg-2, 24khz, 48kbps), so the reply is <audio> of his real voice.
+const alexaCerts = new Map();
+function derAt(b, i) {   // one der item: where its insides start and where it ends
+  let len = b[i + 1], head = 2;
+  if (len & 0x80) { const n = len & 0x7f; len = 0; for (let k = 0; k < n; k++) len = len * 256 + b[i + 2 + k]; head += n; }
+  return { tag: b[i], start: i, body: i + head, end: i + head + len };
+}
+function derKids(b, node) { const out = []; for (let i = node.body; i < node.end;) { const k = derAt(b, i); out.push(k); i = k.end; } return out; }
+function derTime(b, node) {
+  const t = new TextDecoder().decode(b.slice(node.body, node.end));
+  const full = node.tag === 0x17 ? (Number(t.slice(0, 2)) < 50 ? '20' : '19') + t : t;   // utctime has a 2-digit year
+  return Date.UTC(+full.slice(0, 4), +full.slice(4, 6) - 1, +full.slice(6, 8), +full.slice(8, 10), +full.slice(10, 12), +full.slice(12, 14));
+}
+async function alexaKey(certUrl) {
+  let u;
+  try { u = new URL(certUrl); } catch (e) { return null; }
+  if (u.protocol !== 'https:' || u.hostname.toLowerCase() !== 's3.amazonaws.com' || (u.port && u.port !== '443') || !u.pathname.startsWith('/echo.api/')) return null;
+  const hit = alexaCerts.get(u.href);
+  if (hit && hit.until > Date.now()) return hit.key;
+  const pem = await (await fetch(u.href)).text();
+  const first = pem.match(/-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/);
+  if (!first) return null;
+  const b = fromB64(first[1].replace(/\s+/g, ''));
+  if (!String.fromCharCode(...b).includes('echo-api.amazon.com')) return null;   // the cert has to be amazon's alexa one
+  const tbs = derKids(b, derAt(b, 0))[0], kids = derKids(b, tbs);
+  const f = kids[0].tag === 0xa0 ? 1 : 0;   // [0] version is optional
+  const [from, until] = derKids(b, kids[f + 3]).map(n => derTime(b, n));
+  if (Date.now() < from || Date.now() > until) return null;
+  const spki = kids[f + 5];
+  const key = await crypto.subtle.importKey('spki', b.slice(spki.start, spki.end), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  alexaCerts.set(u.href, { key, until: Math.min(until, Date.now() + 3600000) });
+  return key;
+}
+async function alexaSigned(request, env, body) {
+  try {
+    const key = await alexaKey(request.headers.get('SignatureCertChainUrl') || '');
+    if (!key) return false;
+    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, fromB64(request.headers.get('Signature-256') || ''), new TextEncoder().encode(body));
+  } catch (e) { console.log('alexa signature problem:', e.message); return false; }
+}
+async function alexaVoiceSig(env, words) {   // only links /alexa made can make new audio
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode('alexa-voice:' + (env.OWNER_KEY || env.ALEXA_SKILL_ID || 'robo')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(words)))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
+}
+async function alexaVoice(request, env, ctx, url) {   // GET /alexa/voice.mp3?t=...&s=...: the echo fetches his voice from here
+  const words = String(url.searchParams.get('t') || '').trim().slice(0, 600);
+  if (!words || url.searchParams.get('s') !== await alexaVoiceSig(env, words)) return new Response('nope', { status: 403 });
+  try {
+    const r = await speak(new Request(request.url, { headers: { 'CF-Connecting-IP': 'alexa-voice' } }), env, ctx, false, words);
+    if (r.status !== 200) return new Response('no voice', { status: 502 });
+    return new Response(r.body, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'max-age=86400' } });
+  } catch (e) { return new Response('no voice', { status: 502 }); }
+}
+const xmlEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+async function alexa(request, env, ctx, url) {
+  const t0 = Date.now(), body = await request.text();
+  if (!(await alexaSigned(request, env, body))) return new Response('bad signature', { status: 400 });
+  let it;
+  try { it = JSON.parse(body); } catch (e) { return new Response('bad json', { status: 400 }); }
+  const req = it.request || {}, sys = it.context?.System || {};
+  if (Math.abs(Date.now() - Date.parse(req.timestamp || 0)) > 150000) return new Response('too old', { status: 400 });
+  const appId = it.session?.application?.applicationId || sys.application?.applicationId;
+  if (env.ALEXA_SKILL_ID && appId !== env.ALEXA_SKILL_ID) return new Response('not robo', { status: 400 });
+  const user = 'alexa:' + String(it.session?.user?.userId || sys.user?.userId || 'someone').slice(-40);
+  // his own voice when it's ready in time (alexa waits 8 seconds max), alexa's voice if not
+  const say = async (text, budget) => {
+    const ok = await Promise.race([
+      speak(new Request(url.origin + '/speak', { headers: { 'CF-Connecting-IP': user } }), env, ctx, false, text).then(r => r.status === 200).catch(() => false),
+      new Promise(r => setTimeout(() => r(false), Math.max(0, budget))),
+    ]);
+    if (!ok) return '<speak>' + xmlEsc(text) + '</speak>';
+    return '<speak><audio src="' + xmlEsc(url.origin + '/alexa/voice.mp3?t=' + encodeURIComponent(text) + '&s=' + await alexaVoiceSig(env, text)) + '"/></speak>';
+  };
+  const out = async (text, end, last, budget = 3000) => {
+    const [main, again] = await Promise.all([say(text, budget), end ? null : say('Anything else?', Math.min(1500, budget))]);
+    const r = { version: '1.0', sessionAttributes: last ? { last } : {}, response: { outputSpeech: { type: 'SSML', ssml: main }, shouldEndSession: end } };
+    if (again) r.response.reprompt = { outputSpeech: { type: 'SSML', ssml: again } };
+    if (last) r.response.card = { type: 'Simple', title: 'robo', content: 'you: ' + last.q + '\nrobo: ' + last.a };
+    return reply(r);
+  };
+  if (req.type === 'SessionEndedRequest') return reply({ version: '1.0', response: {} });
+  if (req.type === 'LaunchRequest') return await out("Hey, it's Robo. What's up?", false);
+  if (req.type !== 'IntentRequest') return reply({ version: '1.0', response: { shouldEndSession: true } });
+  const intent = req.intent?.name || '';
+  if (intent === 'AMAZON.StopIntent' || intent === 'AMAZON.CancelIntent' || intent === 'AMAZON.NavigateHomeIntent') return await out('See ya.', true);
+  if (intent === 'AMAZON.HelpIntent') return await out("Just talk to me like normal. Ask me anything, or say bye when you're done.", false);
+  const q = String(req.intent?.slots?.text?.value || '').trim().slice(0, 300);
+  if (!q || intent === 'AMAZON.FallbackIntent') return await out("Didn't catch that. Say it again?", false);
+  if (/^(bye|goodbye|good bye|see ya|see you|later|i'm done|that's all|nothing|no thanks?|nope|stop|exit|quit)\b/i.test(q)) return await out('See ya.', true);
+  if (env.LIMITER) { try { if (!(await env.LIMITER.limit({ key: user, delta: 2 })).success) return await out(BREAK, true); } catch (e) {} }
+  if (!(await spend(user, 2, true))) return await out(dailyLimit(), true);
+  // what time it is where they are (alexa gives the time zone without asking for permission)
+  let now = '';
+  try {
+    const tz = await (await fetch(`${sys.apiEndpoint}/v2/devices/${sys.device?.deviceId}/settings/System.timeZone`, { headers: { Authorization: 'Bearer ' + sys.apiAccessToken }, signal: AbortSignal.timeout(1200) })).json();
+    if (typeof tz === 'string') now = new Date().toLocaleString('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  } catch (e) {}
+  const headers = { 'Content-Type': 'application/json', 'X-Robo-Device': 'Amazon Echo smart speaker' };
+  if (now) headers['X-Robo-Now'] = now;
+  const last = it.session?.attributes?.last;
+  if (last && last.q && last.a) headers['X-Robo-Last'] = encodeURIComponent(JSON.stringify(last));
+  let got;
+  try { got = await (await playdateAsk(new Request(url.origin + '/ask', { method: 'POST', headers, body: JSON.stringify({ text: q }) }), env, ctx)).json(); }
+  catch (e) { console.log('alexa problem:', e.message); got = {}; }
+  if (got.tired) { const h = Math.round((got.backIn || 0) / 3600); return await out("I'm out of juice for today. Back " + (h >= 1 ? 'in about ' + h + (h === 1 ? ' hour.' : ' hours.') : 'soon.'), true); }
+  if (!got.say) return await out('My brain glitched. Try again?', false);
+  return await out(got.say, false, { q, a: got.say }, 6300 - (Date.now() - t0));
+}
+
 // ---------- the door ----------
 export default {
   async fetch(request, env, ctx) {
@@ -594,6 +708,7 @@ export default {
         return new Response(body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${app.file}"`, 'X-Robo-Build': String(app.build), 'Cache-Control': 'max-age=300' } });
       }
       if (path === '/weather') return await deviceWeather(url);
+      if (path === '/alexa/voice.mp3') return await alexaVoice(request, env, ctx, url);
       if (path === '/discord/setup') return await discordSetup(url, env);   // the homebrew ports' clock line (free, no ai)
       if (path === '/privacy') return new Response(PRIVACY, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if (path === '/kai' || path === '/kai/') return Response.redirect(url.origin + '/kai/index.html', 302);
@@ -602,6 +717,7 @@ export default {
       if (ICONS[path]) return new Response(fromB64(ICONS[path]), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' } });
     }
     if (path === '/discord' && request.method === 'POST') return await discord(request, env, ctx, url);   // signed by discord, so it skips the robo key
+    if (path === '/alexa' && request.method === 'POST') return await alexa(request, env, ctx, url);   // signed by amazon, same deal
     // everything else is robo's brain. if you set a ROBO_KEY secret, only people with the key can use it
     if (env.ROBO_KEY && !sameKey(request.headers.get('X-Robo-Key') || '', env.ROBO_KEY)) return reply({ error: 'wrong robo key' }, 401);
     if (request.method === 'GET' && path === '/api/tags') { const back = await tiredUntil(); return reply({ models: [{ name: 'llama-cloud' }], tired: !!back, back, backIn: back ? Math.max(0, Math.round((back - Date.now()) / 1000)) : 0 }); }   // free check, no ai used
