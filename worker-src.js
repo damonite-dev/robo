@@ -67,6 +67,22 @@ const BROWSER = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Apple
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type, X-Robo-Key, X-Robo-Now, X-Robo-Last, X-Robo-Device' };
 const reply = (body, status = 200, type = 'application/json') =>
   new Response(typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body), { status, headers: { 'Content-Type': type, 'Cache-Control': 'no-store', ...CORS } });
+// GET /weather?q=<city or zip> -> {name, line: "72°F · Clear · H 75 L 58"}. for the homebrew ports, which can't easily parse open-meteo themselves
+async function deviceWeather(url) {
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 60);
+  if (!q) return reply({ error: 'no city' }, 400);
+  try {
+    const get = u => fetch(u, { cf: { cacheTtl: 900, cacheEverything: true } }).then(r => r.json());
+    const p = (await get('https://geocoding-api.open-meteo.com/v1/search?count=1&name=' + encodeURIComponent(q))).results?.[0];
+    if (!p) return reply({ error: "couldn't find that place" }, 404);
+    const d = await get('https://api.open-meteo.com/v1/forecast?latitude=' + p.latitude + '&longitude=' + p.longitude +
+      '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&timezone=auto&forecast_days=1');
+    const c = d.current.weather_code;
+    const sky = c === 0 ? 'Clear' : c <= 2 ? 'Partly cloudy' : c === 3 ? 'Cloudy' : c <= 48 ? 'Foggy' : c <= 67 ? 'Rainy' : c <= 77 ? 'Snowy' : c <= 82 ? 'Showers' : c <= 86 ? 'Snow showers' : 'Thunderstorm';
+    const r = Math.round;
+    return reply({ name: p.name + (p.admin1 ? ', ' + p.admin1 : ''), line: r(d.current.temperature_2m) + '°F · ' + sky + ' · H ' + r(d.daily.temperature_2m_max[0]) + ' L ' + r(d.daily.temperature_2m_min[0]) });
+  } catch (e) { return reply({ error: 'no weather right now' }, 502); }
+}
 const toB64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
 const fromB64 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
 const clean = html => html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
@@ -515,6 +531,7 @@ export default {
         const body = new Response(fromB64(app.gz)).body.pipeThrough(new DecompressionStream('gzip'));
         return new Response(body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${app.file}"`, 'X-Robo-Build': String(app.build), 'Cache-Control': 'max-age=300' } });
       }
+      if (path === '/weather') return await deviceWeather(url);   // the homebrew ports' clock line (free, no ai)
       if (path === '/privacy') return new Response(PRIVACY, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if (path === '/kai' || path === '/kai/') return Response.redirect(url.origin + '/kai/index.html', 302);
       if (KAI[path]) return new Response(KAI[path][1], { headers: { 'Content-Type': KAI[path][0], 'Cache-Control': 'no-cache', ...CORS } });
