@@ -5,6 +5,7 @@ const ICONS = __ICONS__;
 const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifest
 const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
 const LANDING = __LANDING__;
+const NOTFOUND = __NOTFOUND__;   // 404.html: the page of blocks for links that go nowhere
 const EMBED_JS = __EMBED__;   // embed.js: put robo on any website
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
 const APK = __APK__;          // robo for android (android/robo.apk, base64), for sideloading. '' = not built
@@ -725,6 +726,8 @@ export default {
       if (KAIPICS[path]) return new Response(fromB64(KAIPICS[path]), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400', ...CORS } });
       if (ICONS[path]) return new Response(fromB64(ICONS[path]), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' } });
     }
+    // a person who followed a bad link (a browser asking for a page) gets the 404 page of blocks, not json
+    if (request.method === 'GET' && path !== '/api/tags' && (request.headers.get('Accept') || '').includes('text/html')) return new Response(NOTFOUND, { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
     if (path === '/discord' && request.method === 'POST') return await discord(request, env, ctx, url);   // signed by discord, so it skips the robo key
     if (path === '/alexa' && request.method === 'POST') return await alexa(request, env, ctx, url);   // signed by amazon, same deal
     // everything else is robo's brain. if you set a ROBO_KEY secret, only people with the key can use it
