@@ -8,11 +8,25 @@ Paste these into the Distribution tab of the skill at developer.amazon.com/alexa
 Chat with Robo, a chill little robot buddy who answers anything in his own voice.
 
 **Detailed description:**
-Robo is a friendly little robot you can just talk to. Ask him a question, get a joke, tell him about your day, or ask what's going on in the world. He answers in a sentence or two, in his own voice, and remembers what you just said so follow-ups work. Say "bye" when you're done.
+Robo Buddy is a chill little robot you can just talk to, about anything. He answers in his own voice, in a sentence or two, like a friend would.
 
-Robo also lives on the web at robo.damonite.com, and on phones, Windows, Discord and a bunch of game consoles.
+How to start:
+1. Say "Alexa, open robo buddy".
+2. Robo says hi. Just talk to him like normal.
+3. Say "bye" or "Alexa, exit" when you're done.
 
-He has a daily chat limit shared by everyone. If it runs out, he takes a nap and is back the next day.
+You can also ask him one thing straight away, like "Alexa, ask robo buddy to tell me a joke".
+
+What Robo can do:
+- Chat about your day, school, games, food, whatever's on your mind
+- Tell jokes and fun facts
+- Answer questions, including things happening right now (he can look things up on the web)
+- Remember what you just said, so follow-up questions work
+- Know the date and time where you are
+
+What you need: any Alexa device and an internet connection. No account, no linking, no setup. Robo only speaks English.
+
+Good to know: Robo's answers are made by AI, so he can get things wrong sometimes. Don't rely on him for medical, legal or money advice. There's a daily chat limit shared by everyone who uses Robo. If it runs out, he says he's out of juice for today and is back the next day.
 
 **What's new:** First release.
 
