@@ -7,6 +7,7 @@ const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
 const LANDING = __LANDING__;
 const NOTFOUND = __NOTFOUND__;   // 404.html: the page of blocks for links that go nowhere
 const EMBED_JS = __EMBED__;
+const KAO_BANNER = __KAOBANNER__;   // keepandroidopen.org's countdown banner (GPL-3.0), a copy so it can't change under us. take down after jan 1 2027
 const TERMS = __TERMS__;   // terms.html: terms of use (alexa's store listing links it)   // embed.js: put robo on any website
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
 const APK = __APK__;          // robo for android (android/robo.apk, base64), for sideloading. '' = not built
@@ -723,6 +724,7 @@ export default {
         const body = new Response(fromB64(app.gz)).body.pipeThrough(new DecompressionStream('gzip'));
         return new Response(body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${app.file}"`, 'X-Robo-Build': String(app.build), 'Cache-Control': 'max-age=300' } });
       }
+      if (path === '/kao-banner.js') return new Response(KAO_BANNER, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'max-age=86400' } });
       if (path === '/embed.js') return new Response(EMBED_JS, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'max-age=3600', ...CORS } });
       if (path === '/weather') return await deviceWeather(url);
       if (path === '/alexa/voice.mp3') return await alexaVoice(request, env, ctx, url);
