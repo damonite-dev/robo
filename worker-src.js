@@ -466,6 +466,68 @@ async function basic(request, env, ctx, url, path) {
   return html(basicPage({ face: 'happy', say: got.say, you: q, lq: q, la: got.say, voice }));
 }
 
+// ---------- robo on discord: /robo say:<words>, answered right here (discord "interactions", no bot server needed) ----------
+// setup: make an app at discord.com/developers, set its Interactions Endpoint URL to https://robo.damonite.com/discord,
+// put DISCORD_APP_ID + DISCORD_PUBLIC_KEY (variables) and DISCORD_TOKEN (secret) in cloudflare, then open /discord/setup?key=<OWNER_KEY> once.
+const DISCORD_API = 'https://discord.com/api/v10';
+const fromHex = h => new Uint8Array((h.match(/../g) || []).map(b => parseInt(b, 16)));
+async function discordSigned(request, env, body) {   // discord signs every request. anything unsigned gets a 401 (discord checks that too)
+  try {
+    const key = await crypto.subtle.importKey('raw', fromHex(env.DISCORD_PUBLIC_KEY || ''), { name: 'Ed25519' }, false, ['verify']);
+    return await crypto.subtle.verify('Ed25519', key, fromHex(request.headers.get('X-Signature-Ed25519') || ''),
+      new TextEncoder().encode((request.headers.get('X-Signature-Timestamp') || '') + body));
+  } catch (e) { return false; }
+}
+const ROBO_COMMAND = {
+  name: 'robo', description: 'talk to robo', type: 1,
+  integration_types: [0, 1], contexts: [0, 1, 2],   // works in servers that add him, and anywhere for people who add him to their account (dms too)
+  options: [{ type: 3, name: 'say', description: 'what you want to say to him', required: true, max_length: 300 }],
+};
+async function discordSetup(url, env) {   // registers /robo with discord. owner only
+  if (!env.OWNER_KEY || !sameKey(url.searchParams.get('key') || '', env.OWNER_KEY)) return new Response('nope', { status: 401 });
+  if (!env.DISCORD_APP_ID || !env.DISCORD_TOKEN) return new Response('set DISCORD_APP_ID and DISCORD_TOKEN in cloudflare first', { status: 400 });
+  const r = await fetch(`${DISCORD_API}/applications/${env.DISCORD_APP_ID}/commands`, {
+    method: 'PUT', headers: { Authorization: 'Bot ' + env.DISCORD_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify([ROBO_COMMAND]) });
+  return new Response(r.ok ? '/robo is set up. add him: https://discord.com/oauth2/authorize?client_id=' + env.DISCORD_APP_ID : 'discord said ' + r.status + ': ' + (await r.text()).slice(0, 300),
+    { status: r.ok ? 200 : 502, headers: { 'Content-Type': 'text/plain' } });
+}
+async function discord(request, env, ctx, url) {
+  const body = await request.text();
+  if (!(await discordSigned(request, env, body))) return new Response('bad signature', { status: 401 });
+  const it = JSON.parse(body);
+  if (it.type === 1) return reply({ type: 1 });   // discord checking we're alive
+  if (it.type !== 2 || it.data?.name !== 'robo') return reply({ type: 4, data: { content: "I don't know that one.", flags: 64 } });
+  const user = it.member?.user || it.user || {};
+  const q = String((it.data.options || []).find(o => o.name === 'say')?.value || '').trim().slice(0, 300);
+  const who = 'discord:' + (user.id || 'someone');
+  const nope = text => reply({ type: 4, data: { content: text, flags: 64, allowed_mentions: { parse: [] } } });   // only they see it
+  if (!q) return nope('say something to him, like `/robo say: tell me a joke`');
+  if (env.LIMITER) { try { if (!(await env.LIMITER.limit({ key: who, delta: 2 })).success) return nope(BREAK); } catch (e) {} }
+  if (!(await spend(who, 2, true))) return nope(dailyLimit());
+  // he takes a few seconds to think and discord only waits 3: say "thinking", then fill the answer in
+  ctx.waitUntil((async () => {
+    const lastKey = new Request('https://robo-discord.cache/' + (it.channel_id || it.channel?.id || 'dm') + '/' + (user.id || ''));
+    let last = null;
+    try { const m = await caches.default.match(lastKey); if (m) last = await m.json(); } catch (e) {}
+    const headers = { 'Content-Type': 'application/json', 'X-Robo-Device': 'Discord chat app' };
+    if (last) headers['X-Robo-Last'] = encodeURIComponent(JSON.stringify(last));
+    let got;
+    try { got = await (await playdateAsk(new Request(url.origin + '/ask', { method: 'POST', headers, body: JSON.stringify({ text: q }) }), env, ctx)).json(); }
+    catch (e) { console.log('discord problem:', e.message); got = {}; }
+    let face = 'happy', text = got.say;
+    if (got.tired) { face = 'asleep'; const h = Math.round((got.backIn || 0) / 3600); text = 'zzz... out of juice for today (the free brain ran out for everyone). back ' + (h >= 1 ? 'in about ' + h + (h === 1 ? ' hour.' : ' hours.') : 'soon.'); }
+    else if (!text) { face = 'meh'; text = 'my brain glitched. try again?'; }
+    else ctx.waitUntil(caches.default.put(lastKey, new Response(JSON.stringify({ q, a: text }), { headers: { 'Cache-Control': 'max-age=1800' } })));
+    const name = String(user.global_name || user.username || 'you').slice(0, 40);
+    await fetch(`${DISCORD_API}/webhooks/${it.application_id}/${it.token}/messages/@original`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: '', allowed_mentions: { parse: [] },   // nobody gets @everyone'd through him
+        embeds: [{ author: { name: (name + ': ' + q).slice(0, 250) }, description: text, color: 0x6dffb0, thumbnail: { url: url.origin + '/basic/' + face + '.gif' } }] }),
+    });
+  })());
+  return reply({ type: 5 });   // "robo is thinking..."
+}
+
 // ---------- the door ----------
 export default {
   async fetch(request, env, ctx) {
@@ -531,13 +593,15 @@ export default {
         const body = new Response(fromB64(app.gz)).body.pipeThrough(new DecompressionStream('gzip'));
         return new Response(body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${app.file}"`, 'X-Robo-Build': String(app.build), 'Cache-Control': 'max-age=300' } });
       }
-      if (path === '/weather') return await deviceWeather(url);   // the homebrew ports' clock line (free, no ai)
+      if (path === '/weather') return await deviceWeather(url);
+      if (path === '/discord/setup') return await discordSetup(url, env);   // the homebrew ports' clock line (free, no ai)
       if (path === '/privacy') return new Response(PRIVACY, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if (path === '/kai' || path === '/kai/') return Response.redirect(url.origin + '/kai/index.html', 302);
       if (KAI[path]) return new Response(KAI[path][1], { headers: { 'Content-Type': KAI[path][0], 'Cache-Control': 'no-cache', ...CORS } });
       if (KAIPICS[path]) return new Response(fromB64(KAIPICS[path]), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400', ...CORS } });
       if (ICONS[path]) return new Response(fromB64(ICONS[path]), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' } });
     }
+    if (path === '/discord' && request.method === 'POST') return await discord(request, env, ctx, url);   // signed by discord, so it skips the robo key
     // everything else is robo's brain. if you set a ROBO_KEY secret, only people with the key can use it
     if (env.ROBO_KEY && !sameKey(request.headers.get('X-Robo-Key') || '', env.ROBO_KEY)) return reply({ error: 'wrong robo key' }, 401);
     if (request.method === 'GET' && path === '/api/tags') { const back = await tiredUntil(); return reply({ models: [{ name: 'llama-cloud' }], tired: !!back, back, backIn: back ? Math.max(0, Math.round((back - Date.now()) / 1000)) : 0 }); }   // free check, no ai used
