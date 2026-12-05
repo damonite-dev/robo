@@ -23,8 +23,10 @@ shutil.rmtree(out, ignore_errors=True); (out / 'classes').mkdir(parents=True); (
 run(bt / f'aapt2{exe}', 'compile', '--dir', here / 'res', '-o', out / 'res.zip')
 run(bt / f'aapt2{exe}', 'link', '-o', out / 'base.apk', '-I', jar, '--manifest', here / 'AndroidManifest.xml', '--java', out / 'gen', out / 'res.zip')
 srcs = [str(p) for p in (here / 'src').rglob('*.java')] + [str(p) for p in (out / 'gen').rglob('*.java')]
-run(jdk / 'bin' / f'javac{exe}', '-source', '8', '-target', '8', '-bootclasspath', jar, '-classpath', jar, '-Xlint:-options', '-Xlint:-deprecation', '-d', out / 'classes', *srcs)
-run(bt / f'd8{bat}', '--release', '--min-api', '24', '--lib', jar, '--output', out / 'dex', *[str(p) for p in (out / 'classes').rglob('*.class')])
+run(jdk / 'bin' / f'javac{exe}', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', jar, '-classpath', jar, '-Xlint:-options', '-Xlint:-deprecation', '-d', out / 'classes', *srcs)
+with zipfile.ZipFile(out / 'classes.jar', 'w') as z:   # one jar, not a file list: windows chokes on long command lines
+    for p in (out / 'classes').rglob('*.class'): z.write(p, p.relative_to(out / 'classes').as_posix())
+run(bt / f'd8{bat}', '--release', '--min-api', '24', '--lib', jar, '--output', out / 'dex', out / 'classes.jar')
 
 shutil.copy(out / 'base.apk', out / 'unsigned.apk')
 with zipfile.ZipFile(out / 'unsigned.apk', 'a', zipfile.ZIP_DEFLATED) as z: z.write(out / 'dex' / 'classes.dex', 'classes.dex')
