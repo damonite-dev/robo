@@ -38,7 +38,6 @@
 
   body {
     background: var(--bg);
-    background-image: radial-gradient(circle at 50% 0%, #0d211c 0%, var(--bg) 65%);
     color: var(--text);
     font-family: system-ui, -apple-system, sans-serif;
     line-height: 1.6;
@@ -82,7 +81,7 @@
   nav .logo img {
     width: 30px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: 3px;
     border: 1px solid var(--dim);
   }
 
@@ -147,21 +146,14 @@
     font-weight: 600;
     color: var(--bg);
     background: var(--robo);
-    border-radius: 8px;
+    border-radius: 3px;
     padding: 0.72em 1.45em;
     text-decoration: none;
-    transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
   }
 
   .btn:hover {
     color: var(--bg);
     background: var(--robo-hover);
-    transform: translateY(-1px);
-    box-shadow: 0 6px 20px #6dffb026;
-  }
-
-  .btn:active {
-    transform: translateY(0);
   }
 
   .btn.ghost {
@@ -172,7 +164,6 @@
 
   .btn.ghost:hover {
     background: #6dffb012;
-    box-shadow: none;
   }
 
   /* Live Status Pill */
@@ -181,10 +172,6 @@
     align-items: center;
     gap: 8px;
     margin-top: 20px;
-    padding: 5px 12px;
-    background: var(--card);
-    border: 1px solid #6dffb01a;
-    border-radius: 99px;
     font-size: 13px;
     color: var(--mute);
   }
@@ -192,18 +179,15 @@
   .dot {
     width: 8px;
     height: 8px;
-    border-radius: 50%;
     background: #556;
   }
 
   .dot.on {
     background: var(--robo);
-    box-shadow: 0 0 8px var(--robo);
   }
 
   .dot.nap {
     background: #ffcf5c;
-    box-shadow: 0 0 8px #ffcf5c88;
   }
 
   /* Section Headings */
@@ -212,8 +196,9 @@
   }
 
   h2 {
-    font-size: 21px;
-    color: var(--text);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+    font-size: 19px;
+    color: var(--robo);
     margin: 54px 0 14px;
     display: flex;
     align-items: center;
@@ -228,9 +213,8 @@
   /* Try Saying List */
   .says {
     list-style: none;
-    background: var(--card);
     border: 1px solid var(--dim);
-    border-radius: 12px;
+    border-radius: 3px;
     padding: 4px 18px;
   }
 
@@ -261,16 +245,9 @@
 
   /* Platform Cards (.kai) */
   .kai {
-    background: var(--card);
     border: 1px solid var(--dim);
-    border-radius: 12px;
+    border-radius: 3px;
     padding: 22px 24px;
-    transition: border-color 0.2s ease, background 0.2s ease;
-  }
-
-  .kai:hover {
-    border-color: var(--dim-bright);
-    background: var(--card-hover);
   }
 
   .kai p {
@@ -311,7 +288,7 @@
     background: #040709;
     color: var(--robo);
     border: 1px solid var(--dim);
-    border-radius: 8px;
+    border-radius: 3px;
     padding: 12px 14px;
     margin: 12px 0;
     overflow-x: auto;
@@ -342,11 +319,6 @@
     position: relative;
     display: inline-block;
     margin: 4px 0 16px;
-    transition: transform 0.15s ease;
-  }
-
-  .badge:hover {
-    transform: translateY(-1px);
   }
 
   .badge img {
@@ -382,7 +354,7 @@
     max-width: 260px;
     background: #040709;
     padding: 8px 12px 8px 8px;
-    border-radius: 8px;
+    border-radius: 3px;
     border: 1px solid #6dffb01a;
   }
 
@@ -413,7 +385,7 @@
     font-size: 11px;
     background: #ffcf5c;
     color: #05090b;
-    border-radius: 99px;
+    border-radius: 3px;
     padding: 0.18em 0.65em;
     font-weight: 700;
     letter-spacing: 0.02em;
@@ -424,7 +396,7 @@
     display: inline-block;
     color: var(--robo);
     border: 1px solid var(--dim-bright);
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 6px 12px;
     margin: 4px 0 16px;
     font-size: 15px;
