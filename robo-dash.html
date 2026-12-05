@@ -535,7 +535,14 @@ const KAI = false;   // true in the kaios app build
 const FACE_ONLY = /[?&]face\b/.test(location.search);
 if (FACE_ONLY) document.documentElement.classList.add('faceonly');
 // the page around his face (the 404 page) can tell him how he feels: postMessage({ feel: 'dizzy', ms: 3000 })
-if (FACE_ONLY) addEventListener('message', e => { const d = e.data; if (e.origin === location.origin && d && looks[d.feel]) feel(d.feel, Math.min(+d.ms || 1500, 8000)); });
+// a feeling from the page cuts the power-on short (hit mid-boot, he's awake right away)
+let bootSkipped = false;
+if (FACE_ONLY) addEventListener('message', e => {
+  const d = e.data;
+  if (e.origin !== location.origin || !d || !looks[d.feel]) return;
+  if ((performance.now() - bootAt) / 1.75 < BOOT) { bootSkipped = true; bootAt = performance.now() - BOOT * 1.75; }
+  feel(d.feel, Math.min(+d.ms || 1500, 8000));
+});
 const EMBED = /[?&]site=/.test(location.search);
 if (EMBED) document.documentElement.classList.add('embed');
 // on someone else's website (embed.js): every site gets its own daily share, so one busy site can't use up the day for everyone
@@ -2498,7 +2505,7 @@ async function startUp() {
   // seen it before on this device? skip the loading bar, go straight to the eyes. the jobs still run quietly
   let seen = false;
   try { seen = !!localStorage.getItem('roboLoaded'); } catch (e) {}
-  if (FACE_ONLY) { $('bootbar').remove(); bootAt = performance.now(); checkTired(); return; }   // no loading bar, no voice, no weather
+  if (FACE_ONLY) { $('bootbar').remove(); if (!bootSkipped) bootAt = performance.now(); checkTired(); return; }   // no loading bar, no voice, no weather
   if (seen) {
     $('bootbar').remove(); bootAt = performance.now();
     if (served && !useFree()) clipFor('Yeah?').catch(() => {});
