@@ -255,14 +255,16 @@ async function speak(request, env, ctx, pcm) {
 // ---------- playdate robo: one trip. send the recording, get back what you said + what he says ----------
 const PD_PROMPT = 'You are Robo, a chill, kind and cheerful little robot buddy who lives on a little handheld game device. Talk like a friendly, down-to-earth buddy: relaxed, warm and natural. Never do robot jokes, beeps, or talk about circuits or being charged. If asked for a joke, tell one real, complete, well-known clean joke with its punchline. Keep every answer to one or two short sentences, under 30 words, in plain text, no emoji. You think of yourself as a robot, never as a program, software, model or AI assistant. You were made by the user (with help from an AI called Claude). You can search the web: results are added below when a question needs them, so never say you have no internet access. If you are not sure, say so. Never pretend you did an action like playing a song or setting a timer.';
 async function playdateAsk(request, env, ctx) {
-  const audio = new Uint8Array(await request.arrayBuffer());
-  if (audio.length < 2000 || audio.length > MAX_BYTES) return reply({ heard: '', say: '' });
+  // typed questions: {"text": "..."} as json skips the ears (cheaper, and works with no mic)
+  const typed = /^application\/json/i.test(request.headers.get('Content-Type') || '') ? String((await request.json().catch(() => ({}))).text || '').trim().slice(0, 300) : null;
+  const audio = typed === null ? new Uint8Array(await request.arrayBuffer()) : null;
+  if (typed === null ? (audio.length < 2000 || audio.length > MAX_BYTES) : !typed) return reply({ heard: '', say: '' });
   const asleep = await tiredUntil(); if (asleep) return reply({ tired: true, back: asleep, backIn: Math.round((asleep - Date.now()) / 1000) });   // already out for today: don't even try
-  let heard = '';
-  try { heard = String((await env.AI.run(EARS, { audio: toB64(audio), task: 'transcribe', language: 'en', vad_filter: true, initial_prompt: HINT, condition_on_previous_text: false, beam_size: 3 })).text || '').trim(); }
+  let heard = typed || '';
+  if (typed === null) try { heard = String((await env.AI.run(EARS, { audio: toB64(audio), task: 'transcribe', language: 'en', vad_filter: true, initial_prompt: HINT, condition_on_previous_text: false, beam_size: 3 })).text || '').trim(); }
   catch (e) { if (OUT.test(e.message)) { markTired(ctx); { const b = await tiredUntil(); return reply({ tired: true, back: b, backIn: Math.max(0, Math.round((b - Date.now()) / 1000)) }); } } throw e; }
   const weird = (heard.match(/[^\x00-\x7F’‘“”—–…éèáíóúñü]/g) || []).length;
-  if (weird > 1 || /^(thanks? (you )?for watching|thank you|you|bye|please subscribe.*|subtitles by.*)?$/i.test(heard.replace(/[\s.!?,]+$/, ''))) return reply({ heard: '', say: '' });
+  if (typed === null && (weird > 1 || /^(thanks? (you )?for watching|thank you|you|bye|please subscribe.*|subtitles by.*)?$/i.test(heard.replace(/[\s.!?,]+$/, '')))) return reply({ heard: '', say: '' });   // whisper's made-up words (typed ones are real)
   const now = String(request.headers.get('X-Robo-Now') || '').slice(0, 40);
   const before = [];   // the last thing he said, so "what?" and follow-ups make sense
   try { const last = JSON.parse(decodeURIComponent(request.headers.get('X-Robo-Last') || '') || 'null'); if (last && last.q && last.a) before.push({ role: 'user', content: String(last.q).slice(0, 300) }, { role: 'assistant', content: String(last.a).slice(0, 300) }); } catch (e) {}
@@ -405,8 +407,15 @@ export default {
       }
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       // the vita app is too big to carry in the worker (3 MB limit), so it lives on the github release
-      if (path === '/3ds/robo.cia') return Response.redirect('https://github.com/damonite-dev/robo/releases/download/3ds/robo.cia', 302);   // same: too big to carry, lives on the release
-      if (path === '/vita/robo.vpk') return Response.redirect('https://github.com/damonite-dev/robo/releases/download/vita/robo.vpk', 302);
+      // too big to carry in the worker: they live on github releases, and the worker passes them through (no redirect, so FBI's QR install gets the file straight)
+      const RELEASES = { '/3ds/robo.cia': '3ds/robo.cia', '/vita/robo.vpk': 'vita/robo.vpk' };
+      if (RELEASES[path]) {
+        const r = await fetch('https://github.com/damonite-dev/robo/releases/download/' + RELEASES[path], { cf: { cacheTtl: 300 } });
+        if (!r.ok) return new Response('not up yet', { status: 404 });
+        const h = { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="' + RELEASES[path].split('/')[1] + '"', 'Cache-Control': 'max-age=300' };
+        if (r.headers.get('Content-Length')) h['Content-Length'] = r.headers.get('Content-Length');   // FBI shows progress with it
+        return new Response(r.body, { headers: h });
+      }
       if (path === '/android/robo.apk') return APK ? new Response(fromB64(APK), { headers: { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="robo.apk"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
       if (path === '/pd/robo-playdate.zip') return PDZIP ? new Response(fromB64(PDZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-playdate.zip"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
       if (path === '/kai/robo-kaios.zip') return new Response(fromB64(KAIZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-kaios.zip"', 'Cache-Control': 'max-age=3600' } });

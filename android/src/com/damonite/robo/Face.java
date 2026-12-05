@@ -36,6 +36,16 @@ final class Face {
     static final int IDLE = 0, LISTENING = 1, WAITING = 2, TALKING = 3, SLEEPING = 4;
     static final float BOOT = 3300, BOOT_SPEED = 1.75f;   // power-on: thin line of light -> two eyes -> look around -> hop
     static final int MINT = 0xFF6DFFB0, BG = 0xFF05090B, DIM = 0xFF9BB8AD;
+    // same colors and eye styles as the website's config
+    static final String[] COLOR_NAMES = { "green", "blue", "pink", "orange", "purple", "yellow", "white" };
+    static final int[] COLORS = { 0xFF6DFFB0, 0xFF6DD3FF, 0xFFFF8FD1, 0xFFFFB15C, 0xFFB99BFF, 0xFFFFE46D, 0xFFE8F0F2 };
+    static final String[] STYLE_NAMES = { "classic", "round", "tall", "wide", "pixel" };
+    static final float[][] STYLES = { { 1, 1, .44f }, { .92f, .74f, .5f }, { .74f, 1.18f, .44f }, { 1.32f, .62f, .44f }, { 1, 1, .06f } };
+    private float[] style = STYLES[0];
+    void setLook(int color, int styleIndex) {
+        mint.setColor(color); line.setColor(color); zz.setColor(color);
+        style = STYLES[Math.max(0, Math.min(STYLES.length - 1, styleIndex))];
+    }
 
     final float[] cur = BASE.clone();
     int mode = IDLE;
@@ -182,8 +192,9 @@ final class Face {
     }
 
     private void eye(Canvas c, float cx, float cy, float w, float h, float side, float blink) {
+        w *= style[0]; h *= style[1];
         h = Math.max(7, h * (1 - blink)); w *= 1 + blink * .12f;
-        float x = cx - w / 2, y = cy - h / 2, r = Math.min(w, h) * .44f;
+        float x = cx - w / 2, y = cy - h / 2, r = Math.min(w, h) * style[2];
         c.drawRoundRect(x, y, x + w, y + h, r, r, mint);
         if (cur[LT] >= .01f || Math.abs(cur[A]) >= .01f) {   // upper lid
             float mid = y + h * cur[LT], slant = -h * cur[A] * side;
@@ -213,8 +224,9 @@ final class Face {
     }
 
     // a still face for the widget
-    static void still(Canvas c, int w, int h, int look, boolean asleep) {
+    static void still(Canvas c, int w, int h, int look, boolean asleep, int color, int styleIndex) {
         Face f = new Face();
+        f.setLook(color, styleIndex);
         f.mode = asleep ? SLEEPING : IDLE;
         System.arraycopy(BASE, 0, f.cur, 0, NF);
         apply(f.cur, look);
