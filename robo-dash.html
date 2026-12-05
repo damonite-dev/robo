@@ -14,6 +14,13 @@
 <style>
   html.faceonly body > *:not(#face) { display: none !important; }
   html.faceonly body { background: transparent; }
+  /* on someone else's website (embed.js): just his face, hold to talk, and a box to type. no menu, clock, config, timers */
+  html.embed #curtain, html.embed #tab, html.embed #jobs, html.embed #snooze, html.embed #on, html.embed #notifyBtn, html.embed #voicecard, html.embed #soft { display: none !important; }
+  html.embed #ask { position: fixed; z-index: 30; left: 12px; right: 12px; bottom: 12px; width: auto; display: flex; gap: 8px; }
+  html.embed #ask[hidden] { display: none; }
+  html.embed #ask input { font-size: 16px; padding: 10px 16px; }
+  html.embed #ask button { width: 42px; height: 42px; }
+  html.embed #hint { bottom: 70px; }
   :root { --robo: #6dffb0; --robo-22: #6dffb022; --robo-33: #6dffb033; --robo-40: #6dffb040; --robo-59: #6dffb059; --robo-66: #6dffb066; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #05090b; color: #e8fff4; font-family: system-ui, sans-serif; height: 100vh; overflow: hidden; text-align: center; user-select: none; touch-action: none; }
@@ -520,6 +527,10 @@ const KAI = false;   // true in the kaios app build
 // ?face: just his face, nothing else (for the landing page). no talking, no mic, no menus, no sounds
 const FACE_ONLY = /[?&]face\b/.test(location.search);
 if (FACE_ONLY) document.documentElement.classList.add('faceonly');
+const EMBED = /[?&]site=/.test(location.search);
+if (EMBED) document.documentElement.classList.add('embed');
+// on someone else's website (embed.js): every site gets its own daily share, so one busy site can't use up the day for everyone
+const EMBED_SITE = (new URLSearchParams(location.search).get('site') || '').toLowerCase().replace(/[^a-z0-9.-]/g, '').slice(0, 80);
 const served = KAI || location.protocol === 'https:';
 // where robo's server is: the same place this page came from, or (kaios app) the pc's plain http door
 const api = path => (KAI ? (/^https?:\/\//.test(aiHost) ? aiHost.replace(/\/+$/, '') : 'http://' + aiHost + ':8080') : '') + path;
@@ -535,6 +546,7 @@ try { const k = new URLSearchParams(location.search).get('key'); if (k) { roboKe
     if (!mine(url)) return realFetch(url, opts);
     const extra = {};
     if (KAI || roboKey) extra['X-Robo-Key'] = roboKey;
+    if (EMBED_SITE) extra['X-Robo-Site'] = EMBED_SITE;
     return Object.keys(extra).length ? realFetch(url, { ...opts, headers: { ...(opts.headers || {}), ...extra } }) : realFetch(url, opts);
   };
 }
@@ -1040,6 +1052,7 @@ try { aiHost = localStorage.getItem('roboAI2') ?? aiHost; } catch (e) {}
 if (served && !KAI) aiHost = location.hostname;
 $('host').value = aiHost;
 $('ask').hidden = !aiHost;
+if (EMBED) document.body.appendChild($('ask'));   // embedded: the type box sits under his face, no curtain to pull
 let answerUntil = 0;
 let asked = '';   // what he thinks you said, shown above his answer
 function note(text, you) {
@@ -2292,7 +2305,7 @@ function voiceCard() {
   }));
   $('voiceok').addEventListener('click', e => { e.stopPropagation(); if (!voicePick) setVoicePick(useFree() ? 'free' : 'cloud'); card.hidden = true; });
   const wait = setInterval(() => {   // after he's powered on and not busy
-    if (voicePick || FACE_ONLY || KAI) return clearInterval(wait);
+    if (voicePick || FACE_ONLY || KAI || EMBED) return clearInterval(wait);
     if (!booted || thinking || talking || !onCloud() || !freeVoice()) return;
     clearInterval(wait); mark(); card.hidden = false;
   }, 700);
