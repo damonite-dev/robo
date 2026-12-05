@@ -51,7 +51,7 @@ static bool voiceOn = true;
 
 // ---------- settings (saved on the sd card) ----------
 static int colorPick = 0, stylePick = 0;
-static bool cleanLook = false;   // true = no clock/weather on the bottom screen
+static bool cleanLook = false;   // true = just his face: no hints on the bottom screen (the menu button stays, it's how you get back)
 static char city[64] = "";
 static bool voicePref = true, noSound = false;   // what they picked. voiceOn is forced off when there is no sound: do not save that
 #define SETTINGS_FILE "sdmc:/3ds/robo/settings.txt"
@@ -678,8 +678,16 @@ static void drawText(const char *str, float x, float y, float size, u32 col, boo
     drawTextFlags(str, x, y, size, col, C2D_WordWrap | (center ? C2D_AlignCenter : 0), 296.0f);
 }
 
-// 3d: the face is drawn once per eye, nudged sideways, so with the slider up he floats out of the screen
+// 3d: two layers. a faint dot grid sits back behind the screen, his face sits a little in front of it.
+// each is drawn once per eye, nudged sideways the opposite way, so your eyes have something to measure his depth against
 static float eyeShift = 0;
+static void drawBackdrop(float shift, float depth) {
+    if (depth < .02f) return;   // slider down: plain background, same as always
+    u32 col = roboMix(.06f + .1f * fminf(1, depth * 2));
+    float ox = fmodf(shift, 20) - 20;
+    for (float y = 10; y < 240; y += 20)
+        for (float x = ox; x < 420; x += 20) C2D_DrawRectSolid(x, y, 0, 2, 2, col);
+}
 static void drawFace(u64 t) {
     if (!faceShown) return;
     // same transform as the website: move, scale, tilt around (200, 140)
@@ -791,17 +799,17 @@ static void drawLoader(u64 t) {
 }
 
 // ---------- the menu: SELECT (or tap "menu"), on the bottom screen ----------
-enum { M_VOICE, M_COLOR, M_EYES, M_CITY, M_CLOCK, M_DONE, NMENU };
+enum { M_VOICE, M_COLOR, M_EYES, M_CITY, M_CLEAN, M_DONE, NMENU };
 static bool menuOpen = false; static int menuSel = 0;
-#define MENU_Y 14
-#define MENU_ROW 35
+#define MENU_Y 70
+#define MENU_ROW 28
 static void menuLabel(int i, char *out, size_t n) {
     switch (i) {
         case M_VOICE: snprintf(out, n, "voice: %s", voiceOn ? "on" : "off"); break;
         case M_COLOR: snprintf(out, n, "color:  < %s >", COLOR_NAMES[colorPick]); break;
         case M_EYES:  snprintf(out, n, "eyes:  < %s >", STYLE_NAMES[stylePick]); break;
         case M_CITY:  snprintf(out, n, "weather city: %s", city[0] ? city : "none"); break;
-        case M_CLOCK: snprintf(out, n, "clock + weather: %s", cleanLook ? "hidden" : "shown"); break;
+        case M_CLEAN: snprintf(out, n, "clean look: %s", cleanLook ? "on" : "off"); break;
         default:      snprintf(out, n, "done"); break;
     }
 }
@@ -825,18 +833,24 @@ static void menuAct(int i, int dir) {   // dir: -1 = left, +1 = right or A
         case M_COLOR: colorPick = (colorPick + dir + NCOLORS) % NCOLORS; applyLook(); feel(L_HAPPY, 900); break;
         case M_EYES:  stylePick = (stylePick + dir + NSTYLES) % NSTYLES; feel(L_HAPPY, 900); break;
         case M_CITY:  if (dir > 0) askCity(); return;
-        case M_CLOCK: cleanLook = !cleanLook; break;
+        case M_CLEAN: cleanLook = !cleanLook; break;
         default:      if (dir > 0) menuOpen = false; return;
     }
     saveSettings();
 }
+static void lowerClock(char *time_, size_t tn, char *date, size_t dn);
 static void drawMenu(void) {
-    char label[96];
+    char label[96], tm_[24], date[48], line[160];
+    lowerClock(tm_, sizeof tm_, date, sizeof date);
+    drawTextFlags(tm_, 14, 6, 1.0f, C_ROBO, 0, 0);
+    drawTextFlags(date, 306, 10, .45f, C_DIM, C2D_AlignRight, 0);
+    snprintf(line, sizeof line, "%s", !city[0] ? "no weather city yet" : wxLine[0] ? wxLine : city);
+    drawTextFlags(line, 306, 28, .45f, city[0] ? C_ROBO : C_DIM, C2D_AlignRight, 0);
     for (int i = 0; i < NMENU; i++) {
         float y = MENU_Y + i * MENU_ROW;
-        if (i == menuSel) roundRect(12, y, 296, MENU_ROW - 5, 8, roboMix(.22f));
+        if (i == menuSel) roundRect(12, y, 296, MENU_ROW - 3, 7, roboMix(.22f));
         menuLabel(i, label, sizeof label);
-        drawTextFlags(label, i == M_DONE ? 160 : 24, y + 6, .55f, i == menuSel ? C_ROBO : C_DIM, i == M_DONE ? C2D_AlignCenter : 0, 0);
+        drawTextFlags(label, i == M_DONE ? 160 : 24, y + 5, .5f, i == menuSel ? C_ROBO : C_DIM, i == M_DONE ? C2D_AlignCenter : 0, 0);
     }
 }
 static void lowerClock(char *time_, size_t tn, char *date, size_t dn) {   // "4:05 pm", "friday, december 5"
@@ -988,11 +1002,13 @@ int main(int argc, char **argv) {
         // draw
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         float depth = osGet3DSliderState();   // 0..1, the 3d slider
-        for (int eye = 0; eye < 2; eye++) {    // left eye sees him a bit to the right, right eye a bit to the left = he pops out
+        for (int eye = 0; eye < 2; eye++) {    // face: left eye sees it nudged right = in front. dots: nudged left = behind
             C3D_RenderTarget *tgt = eye ? topR : top;
-            eyeShift = (eye ? -1 : 1) * depth * 7;
+            float side = eye ? -1 : 1;
+            eyeShift = side * depth * 3;
             C2D_TargetClear(tgt, C_BG);
             C2D_SceneBegin(tgt);
+            drawBackdrop(-side * depth * 5, depth);
             if (bootAt != UINT64_MAX) drawFace(t);
             if (loader) drawLoader(t);
         }
@@ -1004,19 +1020,11 @@ int main(int argc, char **argv) {
         else if (!loader) {
             if (mode == LISTENING) drawText("listening... let go of \xEE\x80\x80 when you're done", 160, 100, 0.6f, C_DIM, true);
             else if (text[0]) drawText(shownText(t), 160, 24, 0.7f, C_ROBO, true);
-            else if (!cleanLook && bootAt != UINT64_MAX && (t < bootAt || t - bootAt > BOOT * BOOT_SPEED)) {   // clock, date and weather, like the website
-                char tm_[24], date[48];
-                lowerClock(tm_, sizeof tm_, date, sizeof date);
-                drawTextFlags(tm_, 160, 22, 1.3f, C_ROBO, C2D_AlignCenter, 0);
-                drawTextFlags(date, 160, 68, .6f, C_DIM, C2D_AlignCenter, 0);
-                drawTextFlags(!city[0] ? "set a weather city in the menu" : wxLine[0] ? wxLine : city, 160, 92, city[0] ? .6f : .45f, city[0] ? C_ROBO : C_DIM, C2D_AlignCenter, 0);
-                if (mode == IDLE) drawText("hold \xEE\x80\x80 to talk", 160, 140, 0.6f, C_DIM, true);
-            }
-            else if (mode == IDLE) drawText("hold \xEE\x80\x80 to talk", 160, 106, 0.7f, C_DIM, true);
+            else if (mode == IDLE && !cleanLook) drawText("hold \xEE\x80\x80 to talk", 160, 106, 0.7f, C_DIM, true);
             if (updState == 1) drawText("downloading a new robo...", 160, 180, 0.45f, C_DIM, true);
             else if (updState == 2) drawText("new robo ready! press START and open me again", 160, 180, 0.45f, C_ROBO, true);
             else if (updState == 4) drawText("new robo out! get the new .cia at robo.damonite.com/about", 160, 174, 0.42f, C_ROBO, true);
-            drawTextFlags(voiceOn ? "\xEE\x80\x83 voice: on" : "\xEE\x80\x83 voice: off", 10, 216, 0.45f, C_DIM, 0, 0);
+            if (!cleanLook) drawTextFlags(voiceOn ? "\xEE\x80\x83 voice: on" : "\xEE\x80\x83 voice: off", 10, 216, 0.45f, C_DIM, 0, 0);
             roundRect(244, 206, 70, 28, 8, roboMix(.2f));
             drawTextFlags("menu", 279, 211, 0.5f, C_ROBO, C2D_AlignCenter, 0);
         }
