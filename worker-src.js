@@ -246,6 +246,7 @@ async function speak(request, env, ctx, pcm, given) {
   const key = new Request('https://robo-voice.cache/' + speaker + '/' + encodeURIComponent(words.toLowerCase()));
   const old = await cache.match(key);
   if (old) return new Response(await old.arrayBuffer(), { headers: { 'Content-Type': type, ...CORS } });   // whole thing at once: the playdate needs a real Content-Length
+  chargeVoice(request, env, ctx);   // only new lines cost (the cache hit above returned already)
   const fresh = await voice(env, words, pcm);
   const bytes = await fresh.arrayBuffer();
   ctx.waitUntil(cache.put(key, new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=2592000' } })));
@@ -332,15 +333,33 @@ async function play(request) {
 }
 
 // ---------- spam guard: nobody (or no bot) can burn the whole day's free ai ----------
-// every request costs points. LIMITER (wrangler.jsonc) = points per person per minute, DAILY = per person per day.
+// every request costs points, roughly 1 point = 10 neurons (cloudflare's real prices, checked dec 2026):
+// ears ~4 neurons, brain ~5, but his voice ~340 (aura-2 is $0.030 per 1k characters). so text is nearly free and the voice is what's counted.
+// a voice line he's said before comes from the cache (no neurons), so the voice is only charged when it's made fresh (see speak()).
+// LIMITER (wrangler.jsonc) = points per person per minute, DAILY = per person per day. the whole free day (10,000 neurons) is ~1000 points.
 // you skip all of it: set the OWNER_KEY secret in cloudflare, then open robo once as /?key=yourkey
-const COST = { '/api/chat': 6, '/speak': 3, '/transcribe': 2, '/play': 2, '/pd/ask': 8, '/ask': 8 };
-const DAILY = 200;   // about 20 voiced chats per person per day (the whole free day is ~10,000 neurons)
-// these get shown to people, so they say plainly it's a limit and when it ends
+const COST = { '/api/chat': 1, '/speak': 1, '/transcribe': 1, '/play': 1, '/pd/ask': 2, '/ask': 2 };
+const VOICE_COST = 30;   // added on top of /speak's 1 when he has to make new audio
+const DAILY = 600;       // ~18 fresh voiced chats, or ~300 typed ones. one person can't use up the whole day for everyone
 const BREAK = "Too many messages too fast. That's a speed limit, wait a minute and try again.";
 function dailyLimit() {   // resets at midnight utc, when the cache key's date changes
   const left = Math.ceil((Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1) - Date.now()) / 3600000);
-  return "You hit today's chat limit (about 20 chats per person, so the free brain lasts for everyone). It resets in " + (left <= 1 ? 'under an hour.' : 'about ' + left + ' hours.');
+  return "You hit today's chat limit (his voice is what uses it up, turning it off gets you way more chats). It resets in " + (left <= 1 ? 'under an hour.' : 'about ' + left + ' hours.');
+}
+// a rough per-day count per person (kept in cloudflare's cache, good enough for a buddy robot).
+// careful = say no if it would go over. not careful = just add it (the voice, after they already got in)
+async function spend(who, cost, careful) {
+  const day = new Date().toISOString().slice(0, 10), key = new Request('https://robo-limit.cache/' + day + '/' + encodeURIComponent(who));
+  try {
+    const old = await caches.default.match(key), used = old ? Number(await old.text()) || 0 : 0;
+    if (careful && used + cost > DAILY) return false;
+    await caches.default.put(key, new Response(String(used + cost), { headers: { 'Cache-Control': 'max-age=90000' } }));
+  } catch (e) {}
+  return true;
+}
+function chargeVoice(request, env, ctx) {   // fresh audio = the expensive part
+  if (env.OWNER_KEY && sameKey(request.headers.get('X-Robo-Key') || '', env.OWNER_KEY)) return;
+  ctx.waitUntil(spend(request.headers.get('CF-Connecting-IP') || 'someone', VOICE_COST, false));
 }
 async function tooMuch(request, env, path, url) {
   if (env.OWNER_KEY && sameKey(request.headers.get('X-Robo-Key') || '', env.OWNER_KEY)) return null;   // the boss
@@ -351,14 +370,7 @@ async function tooMuch(request, env, path, url) {
   if (env.LIMITER) {
     try { const { success } = await env.LIMITER.limit({ key: who, delta: cost }); if (!success) why = BREAK; } catch (e) {}
   }
-  if (!why) {   // a rough per-day count per person (kept in cloudflare's cache, good enough for a buddy robot)
-    const day = new Date().toISOString().slice(0, 10), key = new Request('https://robo-limit.cache/' + day + '/' + encodeURIComponent(who));
-    try {
-      const old = await caches.default.match(key), used = old ? Number(await old.text()) || 0 : 0;
-      if (used + cost > DAILY) why = dailyLimit();
-      else await caches.default.put(key, new Response(String(used + cost), { headers: { 'Cache-Control': 'max-age=90000' } }));
-    } catch (e) {}
-  }
+  if (!why && !(await spend(who, cost, true))) why = dailyLimit();
   if (!why) return null;
   console.log('slowing down', who, path, why === BREAK ? 'minute' : 'daily');
   // chat answers come back as robo talking, so he says it nicely instead of breaking
