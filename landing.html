@@ -16,6 +16,7 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { scroll-behavior: smooth; }
   body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; line-height: 1.55; }
+  .code { background: var(--card); border: 1px solid var(--dim); padding: 10px 14px; overflow-x: auto; white-space: nowrap; font-size: 14px; user-select: all; }
   .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace; }
   a { color: var(--robo); }
   main { max-width: 920px; margin: 0 auto; padding: 0 22px 60px; }
@@ -270,6 +271,13 @@
     <h2>discord</h2>
     <p>robo on discord. type <span class="mono">/robo say:</span> and whatever you want, and he answers in the chat. add him to a server, or to your own account so he works in any server and in dms. he only writes there, no voice.</p>
     <p><a href="https://discord.com/oauth2/authorize?client_id=1578838042020552838">add robo to discord</a></p>
+  </section>
+
+  <section id="embed">
+    <h2>put robo on your website</h2>
+    <p>paste this anywhere on your page. his little face sits in the corner, click it and he opens. just his face and talking, no settings.</p>
+    <p class="mono code">&lt;script src="https://robo.damonite.com/embed.js" async&gt;&lt;/script&gt;</p>
+    <p>want him right in the page instead of the corner? add <span class="mono">data-robo="inline"</span> to the tag (and <span class="mono">data-height="480"</span> to change his size). each site gets a daily share of chats, when it runs out he points people here.</p>
   </section>
 </main>
 

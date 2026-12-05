@@ -5,6 +5,7 @@ const ICONS = __ICONS__;
 const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifest
 const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
 const LANDING = __LANDING__;
+const EMBED_JS = __EMBED__;   // embed.js: put robo on any website
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
 const APK = __APK__;          // robo for android (android/robo.apk, base64), for sideloading. '' = not built
 const PDZIP = __PDZIP__;      // robo for playdate (Robo.pdx zipped), for sideloading. '' = not built
@@ -357,6 +358,9 @@ async function play(request) {
 const COST = { '/api/chat': 1, '/speak': 1, '/transcribe': 1, '/play': 1, '/pd/ask': 2, '/ask': 2 };
 const VOICE_COST = 30;   // added on top of /speak's 1 when he has to make new audio
 const DAILY = 600;       // ~18 fresh voiced chats, or ~300 typed ones. one person can't use up the whole day for everyone
+const SITE_DAILY = 200;  // each website robo is embedded on (embed.js) shares this per day, on top of each visitor's own limit
+const SITE_OUT = "This site's chats with me are used up for today. Come talk to me at robo.damonite.com.";
+const siteOf = request => { const s = String(request.headers.get('X-Robo-Site') || '').toLowerCase().replace(/[^a-z0-9.-]/g, '').slice(0, 80); return s && !/(^|\.)damonite\.com$|workers\.dev$/.test(s) ? s : ''; };
 const BREAK = "Too many messages too fast. That's a speed limit, wait a minute and try again.";
 function dailyLimit() {   // resets at midnight utc, when the cache key's date changes
   const left = Math.ceil((Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1) - Date.now()) / 3600000);
@@ -376,6 +380,7 @@ async function spend(who, cost, careful) {
 function chargeVoice(request, env, ctx) {   // fresh audio = the expensive part
   if (env.OWNER_KEY && sameKey(request.headers.get('X-Robo-Key') || '', env.OWNER_KEY)) return;
   ctx.waitUntil(spend(request.headers.get('CF-Connecting-IP') || 'someone', VOICE_COST, false));
+  const site = siteOf(request); if (site) ctx.waitUntil(spend('site:' + site, VOICE_COST, false));
 }
 async function tooMuch(request, env, path, url) {
   if (env.OWNER_KEY && sameKey(request.headers.get('X-Robo-Key') || '', env.OWNER_KEY)) return null;   // the boss
@@ -386,6 +391,8 @@ async function tooMuch(request, env, path, url) {
   if (env.LIMITER) {
     try { const { success } = await env.LIMITER.limit({ key: who, delta: cost }); if (!success) why = BREAK; } catch (e) {}
   }
+  const site = siteOf(request);
+  if (!why && site && !(await spend('site:' + site, cost, true))) why = SITE_OUT;
   if (!why && !(await spend(who, cost, true))) why = dailyLimit();
   if (!why) return null;
   console.log('slowing down', who, path, why === BREAK ? 'minute' : 'daily');
@@ -707,6 +714,7 @@ export default {
         const body = new Response(fromB64(app.gz)).body.pipeThrough(new DecompressionStream('gzip'));
         return new Response(body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${app.file}"`, 'X-Robo-Build': String(app.build), 'Cache-Control': 'max-age=300' } });
       }
+      if (path === '/embed.js') return new Response(EMBED_JS, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'max-age=3600', ...CORS } });
       if (path === '/weather') return await deviceWeather(url);
       if (path === '/alexa/voice.mp3') return await alexaVoice(request, env, ctx, url);
       if (path === '/discord/setup') return await discordSetup(url, env);   // the homebrew ports' clock line (free, no ai)
