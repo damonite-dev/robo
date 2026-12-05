@@ -49,7 +49,7 @@ Push to `main` on GitHub (damonite-dev/robo) and Cloudflare Workers Builds deplo
 ### Worker routes
 - Pages: `/` (Robo), `/about` (landing), `/privacy`, `/voices`, `/kai/*` (KaiOS app), `/kai/robo-kaios.zip`, `/pics/*`.
 - Brain: `GET /api/tags` (free; says `tired` + `back` time), `POST /api/chat` (NDJSON stream), `/transcribe` (`?wake=1` = cheap tiny model for "hey robo"), `/speak` (mp3, cached forever per line), `/play`, `/ask` (any device: WAV in, `{heard, say}` out, or `{tired, back, backIn}`; send `X-Robo-Device: <name>` so he knows where he lives, `X-Robo-Now` for the time, `X-Robo-Last` for the last exchange), `/pd/ask` (same, for the Playdate). `/speak?pcm=1` = raw 16-bit 16kHz mono instead of mp3 (for devices that can't decode mp3).
-- Porting Robo to a new device = draw his face + record audio + POST it to `/ask`. That's it.
+- Porting Robo to a new device = draw his face + record audio + POST it to `/ask`. That's it. The public guide for other people is `PORTING.md`: keep it in sync when `/ask`, `/speak` or his face change, and add new ports to its table.
 - Diagnostics: `/aitest`, `/voicetest`.
 
 ### Cloudflare Workers AI
