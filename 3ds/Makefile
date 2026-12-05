@@ -62,7 +62,7 @@ ifeq ($(strip $(NO_SMDH)),)
 	export _3DSXFLAGS += --smdh=$(CURDIR)/$(TARGET).smdh
 endif
 
-.PHONY: all clean
+.PHONY: all clean cia
 
 all: $(BUILD)/version.h
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
@@ -74,6 +74,16 @@ $(BUILD)/version.h: $(foreach dir,$(SOURCES),$(wildcard $(dir)/*.c $(dir)/*.h)) 
 
 $(BUILD):
 	@mkdir -p $@
+
+# robo.cia: installs him on the home menu. needs makerom + bannertool (C:/3dstools by default)
+TOOLS3DS   ?= C:/3dstools
+MAKEROM    ?= $(TOOLS3DS)/makerom/makerom.exe
+BANNERTOOL ?= $(TOOLS3DS)/bannertool/windows-x86_64/bannertool.exe
+cia: all
+	@$(BANNERTOOL) makebanner -i cia/banner.png -a cia/banner.wav -o $(BUILD)/banner.bnr
+	@$(BANNERTOOL) makesmdh -s "$(APP_TITLE)" -l "$(APP_DESCRIPTION)" -p "$(APP_AUTHOR)" -i $(ICON) -o $(BUILD)/icon.icn
+	@$(MAKEROM) -f cia -o $(TARGET).cia -target t -exefslogo -elf $(TARGET).elf -rsf cia/robo.rsf -icon $(BUILD)/icon.icn -banner $(BUILD)/banner.bnr
+	@echo built $(TARGET).cia
 
 clean:
 	@echo clean ...

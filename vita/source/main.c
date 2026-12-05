@@ -564,7 +564,17 @@ static void drawMouth(float mx, float my) {
     float m[2 * 32]; int n = 0;
     for (int i = 0; i <= 14; i++, n++) { float u = i / 14.0f; m[2 * n] = bez(mx - hw, mx - hw + inset, mx + hw - inset, mx + hw, u); m[2 * n + 1] = bez(corner, upper, upper, corner, u); }
     for (int i = 1; i <= 13; i++, n++) { float u = i / 14.0f; m[2 * n] = bez(mx + hw, mx + hw - inset, mx - hw + inset, mx - hw, u); m[2 * n + 1] = bez(corner, lower, lower, corner, u); }
-    pBegin(); for (int i = 0; i < n; i++) pAdd(m[2 * i], m[2 * i + 1]); pFill(C_ROBO);
+    // fill between the top and bottom curve as a strip. a closed smile has no inside, so only the outline shows
+    pBegin();
+    for (int k = 0; k <= 14; k++) {
+        int lo = k == 0 ? 0 : k == 14 ? 14 : 28 - k;
+        pAdd(m[2 * k], m[2 * k + 1]); pAdd(m[2 * lo], m[2 * lo + 1]);
+    }
+    vita2d_color_vertex *v = vita2d_pool_malloc(polyN * sizeof *v);
+    if (v) {
+        for (int i = 0; i < polyN; i++) { v[i].x = poly[2 * i]; v[i].y = poly[2 * i + 1]; v[i].z = .5f; v[i].color = C_ROBO; }
+        vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP, v, polyN);
+    }
     for (int i = 0; i < n; i++) {   // thick round outline, so a closed smile still shows up as a line
         int j = (i + 1) % n;
         thickLineF(m[2 * i], m[2 * i + 1], m[2 * j], m[2 * j + 1], 10, C_ROBO);

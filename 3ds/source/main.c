@@ -217,6 +217,7 @@ static void runJob(ThreadFunc job) {
 // on launch: ask the cloud for its build number. newer than us? download it, swap it in for our own .3dsx,
 // and tell you to open him again. runs on its own thread so he can still talk while it downloads
 static char selfPath[256] = "sdmc:/3ds/robo.3dsx";
+static bool isCia = false;   // installed as a .cia: it can't swap its own file, so it just says a new one is out
 static Thread updThread = NULL;
 static volatile int updState = 0;   // 0 checking, 1 downloading, 2 updated (reopen to use it), 3 nothing to do / didn't work
 static void updateJob(void *arg) {
@@ -226,6 +227,7 @@ static void updateJob(void *arg) {
     long long newest = st == 200 && v.data ? strtoll((const char *)v.data, NULL, 10) : 0;
     bufFree(&v);
     if (newest <= ROBO_BUILD) { updState = 3; return; }
+    if (isCia) { updState = 4; return; }
     updState = 1;
     Buf f = { 0 };
     st = request("/3ds/robo.3dsx", NULL, NULL, 0, NULL, &f);
@@ -569,7 +571,15 @@ static void drawMouth(float mx, float my) {
     float p[2 * 20]; int n = 0;
     for (int i = 0; i <= 10; i++, n++) { float u = i / 10.0f; p[2 * n] = bez(mx - hw, mx - hw + inset, mx + hw - inset, mx + hw, u); p[2 * n + 1] = bez(corner, upper, upper, corner, u); }
     for (int i = 1; i <= 9; i++, n++) { float u = i / 10.0f; p[2 * n] = bez(mx + hw, mx + hw - inset, mx - hw + inset, mx - hw, u); p[2 * n + 1] = bez(corner, lower, lower, corner, u); }
-    fillConvex(p, n, C_ROBO);
+    // fill between the top and bottom curve, slice by slice. a closed smile has no inside, so only the outline shows
+    #define MU(k) (k)
+    #define ML(k) ((k) == 0 ? 0 : (k) == 10 ? 10 : 20 - (k))
+    for (int k = 0; k < 10; k++) {
+        C2D_DrawTriangle(p[2 * MU(k)], p[2 * MU(k) + 1], C_ROBO, p[2 * MU(k + 1)], p[2 * MU(k + 1) + 1], C_ROBO, p[2 * ML(k + 1)], p[2 * ML(k + 1) + 1], C_ROBO, 0);
+        C2D_DrawTriangle(p[2 * MU(k)], p[2 * MU(k) + 1], C_ROBO, p[2 * ML(k + 1)], p[2 * ML(k + 1) + 1], C_ROBO, p[2 * ML(k)], p[2 * ML(k) + 1], C_ROBO, 0);
+    }
+    #undef MU
+    #undef ML
     for (int i = 0; i < n; i++) {   // thick round outline, so a closed smile still shows up as a line
         int j = (i + 1) % n;
         C2D_DrawLine(p[2 * i], p[2 * i + 1], C_ROBO, p[2 * j], p[2 * j + 1], C_ROBO, 10, 0);
@@ -734,6 +744,7 @@ int main(int argc, char **argv) {
 
     // where we were opened from, so an update replaces the right file
     if (argc > 0 && argv[0] && !strncmp(argv[0], "sdmc:/", 6)) snprintf(selfPath, sizeof selfPath, "%s", argv[0]);
+    isCia = !envIsHomebrew();
     if (online) {
         s32 prio = 0x30; svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
         updThread = threadCreate(updateJob, NULL, 64 * 1024, prio - 1, -2, false);
@@ -837,6 +848,7 @@ int main(int argc, char **argv) {
             else if (mode == IDLE) drawText("hold \xEE\x80\x80 to talk", 160, 106, 0.7f, C_DIM, true);
             if (updState == 1) drawText("downloading a new robo...", 160, 196, 0.45f, C_DIM, true);
             else if (updState == 2) drawText("new robo ready! press START and open me again", 160, 196, 0.45f, C_ROBO, true);
+            else if (updState == 4) drawText("new robo out! get the new .cia at robo.damonite.com/about", 160, 190, 0.42f, C_ROBO, true);
             drawText(voiceOn ? "\xEE\x80\x83 voice: on" : "\xEE\x80\x83 voice: off", 160, 216, 0.45f, C_DIM, true);
         }
         C3D_FrameEnd(0);
