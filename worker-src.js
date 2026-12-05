@@ -32,9 +32,10 @@ const PRIVACY = `<!doctype html><meta name="viewport" content="width=device-widt
 <body style="font-family:monospace;background:#05090b;color:#d9ffec;padding:16px;max-width:640px;margin:auto;line-height:1.5">
 <h2 style="color:#6dffb0">robo privacy</h2>
 <p>Robo listens only when you tap talk or turn on "hey robo". The sound is sent to our server (Cloudflare Workers AI) to turn it into text, and your question goes to an AI model to make an answer. Robo's voice is made the same way.</p>
-<p>We don't keep your recordings or questions, and there are no accounts or ads. Some short spoken answers are kept as audio in a cache so they play faster, but they aren't linked to you.</p>
+<p>On Alexa and Discord, Robo only gets the words you said or typed as text (Amazon and Discord handle the recording), plus an id from them that isn't your name. On websites that have Robo built in, that website can't see what you say to him.</p>
+<p>We don't keep your recordings or questions, and there are no accounts or ads. The last thing you said may be remembered for up to 30 minutes so follow-up questions make sense. A count of how much you used Robo today is kept for a day (by internet address, or the Alexa or Discord id) so nobody uses up everyone's chats. Some short spoken answers are kept as audio in a cache so they play faster, but they aren't linked to you.</p>
 <p>Your settings (like your city and colors) stay on your device.</p>
-<p>Questions: use the contact on Robo's KaiStore page.</p></body>`;
+<p>Questions: open an issue at <a style="color:#6dffb0" href="https://github.com/damonite-dev/robo/issues">github.com/damonite-dev/robo</a>.</p></body>`;
 const MANIFEST = __MANIFEST__;
 const SW = __SW__;
 
