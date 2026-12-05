@@ -55,17 +55,25 @@ for i in filed['icons']: i['src'] = CLOUD + i['src']
 Path('pwa').mkdir(exist_ok=True); Path('pwa/manifest.webmanifest').write_text(json.dumps(filed, indent=2))
 # the landing page (/about) + the self-updating kaios zip people can sideload
 subprocess.run([sys.executable, 'build_launcher.py'], check=True, capture_output=True)
-# the 3ds app: whatever `make` in 3ds/ built last, so the 3ds can update itself from here. no build = nothing to update to
-ds3 = {'build': 0, 'gz': ''}
-if Path('3ds/robo.3dsx').exists() and Path('3ds/robo.build').exists():
-    ds3 = {'build': int(Path('3ds/robo.build').read_text().strip()), 'gz': base64.b64encode(gzip.compress(Path('3ds/robo.3dsx').read_bytes(), 9, mtime=0)).decode()}
-    print('packed 3ds build', ds3['build'], len(ds3['gz']) // 1024, 'KB')
-else:   # no local 3ds build (it's gitignored): keep the one already packed in robo-worker.js, so building on another pc doesn't drop it
-    import re
-    old = re.search(r'^const DS3 = (\{.*?\});', Path('robo-worker.js').read_text() if Path('robo-worker.js').exists() else '', re.M)
-    if old: ds3 = json.loads(old.group(1))
-    print('no local 3ds build, kept packed build', ds3['build']) if ds3['build'] else print('no 3ds build found, the 3ds app has nothing to update to')
-assert src.count('__DS3__') == 1; src = src.replace('__DS3__', json.dumps(ds3))
+# homebrew apps: whatever `make` built last in each folder, so each device can update itself from /<device>/version + /<device>/<file>
+# no local build (they're gitignored): keep the one already packed in robo-worker.js, so building on another pc doesn't drop it
+import re
+oldsrc = Path('robo-worker.js').read_text() if Path('robo-worker.js').exists() else ''
+oldm = re.search(r'^const APPS = (\{.*?\});', oldsrc, re.M)
+oldapps = json.loads(oldm.group(1)) if oldm else {}
+if not oldm:   # older worker builds packed just the 3ds as DS3
+    d = re.search(r'^const DS3 = (\{.*?\});', oldsrc, re.M)
+    if d and json.loads(d.group(1)).get('build'): oldapps['3ds'] = {'file': 'robo.3dsx', **json.loads(d.group(1))}
+apps = {}
+for device, folder, file in (('3ds', '3ds', 'robo.3dsx'), ('switch', 'switch', 'robo.nro')):
+    if Path(folder, file).exists() and Path(folder, 'robo.build').exists():
+        apps[device] = {'file': file, 'build': int(Path(folder, 'robo.build').read_text().strip()),
+                        'gz': base64.b64encode(gzip.compress(Path(folder, file).read_bytes(), 9, mtime=0)).decode()}
+        print('packed', device, 'build', apps[device]['build'], len(apps[device]['gz']) // 1024, 'KB')
+    elif device in oldapps:
+        apps[device] = oldapps[device]; print('no local', device, 'build, kept packed build', apps[device]['build'])
+    else: print('no', device, 'build found, that app has nothing to update to')
+assert src.count('__APPS__') == 1; src = src.replace('__APPS__', json.dumps(apps))
 # the playdate app, zipped for sideloading (play.date/account/sideload). builds Robo.pdx with pdc if the sdk
 # is where it lives on the ally, otherwise uses whatever Robo.pdx is here. no build = no download
 import io, os, zipfile
