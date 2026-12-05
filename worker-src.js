@@ -6,6 +6,7 @@ const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifes
 const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
 const LANDING = __LANDING__;  // robo's landing page (/about)
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
+const APK = __APK__;          // robo for android (android/robo.apk, base64), for sideloading. '' = not built
 const PDZIP = __PDZIP__;      // robo for playdate (Robo.pdx zipped), for sideloading. '' = not built
 const APPS = __APPS__;        // the newest homebrew apps (gzipped) + their build numbers: { '3ds': {file, build, gz}, switch: ... }. each checks /<device>/version and updates itself
 const AURA1 = ['orion', 'arcas', 'perseus', 'orpheus', 'helios', 'zeus', 'angus', 'asteria', 'luna', 'stella', 'athena', 'hera'];
@@ -405,6 +406,7 @@ export default {
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       // the vita app is too big to carry in the worker (3 MB limit), so it lives on the github release
       if (path === '/vita/robo.vpk') return Response.redirect('https://github.com/damonite-dev/robo/releases/download/vita/robo.vpk', 302);
+      if (path === '/android/robo.apk') return APK ? new Response(fromB64(APK), { headers: { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="robo.apk"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
       if (path === '/pd/robo-playdate.zip') return PDZIP ? new Response(fromB64(PDZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-playdate.zip"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
       if (path === '/kai/robo-kaios.zip') return new Response(fromB64(KAIZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-kaios.zip"', 'Cache-Control': 'max-age=3600' } });
       const app = APPS[path.split('/')[1]];
