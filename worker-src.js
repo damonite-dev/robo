@@ -5,7 +5,6 @@ const ICONS = __ICONS__;
 const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifest
 const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
 const LANDING = __LANDING__;
-const LITE = __LITE__;        // robo lite (/lite): old-school js for ancient browsers (windows phone, old kindles...)  // robo's landing page (/about)
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
 const APK = __APK__;          // robo for android (android/robo.apk, base64), for sideloading. '' = not built
 const PDZIP = __PDZIP__;      // robo for playdate (Robo.pdx zipped), for sideloading. '' = not built
@@ -371,7 +370,7 @@ async function tooMuch(request, env, path, url) {
 // ask with a normal form post, the answer comes back as a new page. the last question + answer ride along in hidden fields so follow-ups work.
 const BASIC_PICS = __BASICPICS__;   // basic/*.gif: his face as little animated gifs (made by basic/faces.py)
 const escHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-function basicPage({ face = 'idle', say = '', you = '', note = '', lq = '', la = '' }) {
+function basicPage({ face = 'idle', say = '', you = '', note = '', lq = '', la = '', voice = true }) {
   const field = (n, v) => `<input type="hidden" name="${n}" value="${escHtml(v)}">`;
   return `<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
 <html><head><title>robo</title>
@@ -386,9 +385,13 @@ ${note ? `<p><font color="#9bb8ad">${escHtml(note)}</font></p>` : ''}
 ${you ? `<p><font size="-1" color="#9bb8ad">you said: ${escHtml(you)}</font></p>` : ''}
 <form method="post" action="/basic">
 <input type="text" name="q" size="26" maxlength="300">${lq && la ? field('lq', lq) + field('la', la) : ''}
-<input type="submit" value="ask">
+<input type="submit" value="ask"><br>
+<font size="-1" color="#9bb8ad"><input type="checkbox" name="v" value="1"${voice ? ' checked' : ''}> his voice</font><input type="hidden" name="sent" value="1">
 </form>
-${say ? `<p><font size="-1"><a href="/basic/voice.mp3?t=${encodeURIComponent(say)}">hear him say it (mp3)</a></font></p>` : ''}
+${say ? (voice
+  // browsers that know <audio> play it by themselves (no javascript needed). older ones ignore the tag and show the link inside it
+  ? `<p><audio src="/basic/voice.mp3?t=${encodeURIComponent(say)}" autoplay controls><font size="-1"><a href="/basic/voice.mp3?t=${encodeURIComponent(say)}">hear him say it (mp3)</a></font></audio></p>`
+  : `<p><font size="-1"><a href="/basic/voice.mp3?t=${encodeURIComponent(say)}">hear him say it (mp3)</a></font></p>`) : ''}
 <p><font size="-1" color="#9bb8ad">robo basic: just html, so it works on old computers and anything with a browser.<br>
 <a href="/">full robo</a> | <a href="/about">about</a></font></p>
 </center>
@@ -404,7 +407,7 @@ async function basic(request, env, ctx, url, path) {
     const slow = await tooMuch(request, env, '/speak', url);
     if (slow) return html(basicPage({ face: 'meh', note: (await slow.json()).error }), 429);
     try {
-      const r = await speak(new Request(url.origin + '/speak', { method: 'POST', body: JSON.stringify({ text }) }), env, ctx, false);
+      const r = await speak(request, env, ctx, false, text);
       if (r.status !== 200) throw new Error('voice said ' + r.status);
       return new Response(r.body, { headers: { 'Content-Type': 'audio/mpeg', 'Content-Disposition': 'inline; filename="robo.mp3"', 'Cache-Control': 'max-age=86400' } });
     } catch (e) { return html(basicPage({ face: 'meh', note: "couldn't make his voice right now. the words still work." }), 500); }
@@ -413,9 +416,10 @@ async function basic(request, env, ctx, url, path) {
   if (request.method !== 'POST') return html(basicPage({}));
   const form = new URLSearchParams(await request.text().catch(() => ''));
   const q = String(form.get('q') || '').trim().slice(0, 300), lq = String(form.get('lq') || '').slice(0, 300), la = String(form.get('la') || '').slice(0, 300);
-  if (!q) return html(basicPage({ lq, la }));
+  const voice = !form.get('sent') || form.get('v') === '1';   // an unticked checkbox sends nothing, so 'sent' tells it apart from a first visit
+  if (!q) return html(basicPage({ lq, la, voice }));
   const slow = await tooMuch(request, env, '/ask', url);
-  if (slow) return html(basicPage({ face: 'meh', note: (await slow.json()).error, you: q, lq, la }));
+  if (slow) return html(basicPage({ face: 'meh', note: (await slow.json()).error, you: q, lq, la, voice }));
   let now = '';   // no javascript = no clock, so use the timezone cloudflare guesses from where they are
   try { now = new Intl.DateTimeFormat('en-US', { timeZone: (request.cf && request.cf.timezone) || 'UTC', weekday: 'long', month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date()); } catch (e) {}
   const headers = { 'Content-Type': 'application/json', 'X-Robo-Device': 'simple web page for old computers and basic browsers', 'X-Robo-Now': now };
@@ -424,14 +428,14 @@ async function basic(request, env, ctx, url, path) {
   try { got = await (await playdateAsk(new Request(url.origin + '/ask', { method: 'POST', headers, body: JSON.stringify({ text: q }) }), env, ctx)).json(); }
   catch (e) {
     if (OUT.test(e.message)) { markTired(ctx); got = { tired: true, backIn: Math.max(0, Math.round(((await tiredUntil()) - Date.now()) / 1000)) }; }
-    else { console.log('basic problem:', e.message); return html(basicPage({ face: 'meh', note: 'my brain glitched. try again?', you: q, lq, la }), 500); }
+    else { console.log('basic problem:', e.message); return html(basicPage({ face: 'meh', note: 'my brain glitched. try again?', you: q, lq, la, voice }), 500); }
   }
   if (got.tired) {
     const h = Math.round((got.backIn || 0) / 3600);
-    return html(basicPage({ face: 'asleep', note: 'out of juice for today (the free brain ran out for everyone). back ' + (h >= 1 ? 'in about ' + h + (h === 1 ? ' hour.' : ' hours.') : 'soon.'), you: q }));
+    return html(basicPage({ face: 'asleep', note: 'out of juice for today (the free brain ran out for everyone). back ' + (h >= 1 ? 'in about ' + h + (h === 1 ? ' hour.' : ' hours.') : 'soon.'), you: q, voice }));
   }
-  if (!got.say) return html(basicPage({ face: 'meh', note: "didn't get that. try again?", you: q, lq, la }));
-  return html(basicPage({ face: 'happy', say: got.say, you: q, lq: q, la: got.say }));
+  if (!got.say) return html(basicPage({ face: 'meh', note: "didn't get that. try again?", you: q, lq, la, voice }));
+  return html(basicPage({ face: 'happy', say: got.say, you: q, lq: q, la: got.say, voice }));
 }
 
 // ---------- the door ----------
@@ -478,7 +482,7 @@ export default {
         }
         catch (e) { return reply({ voice_problem: e.message }, 500); }
       }
-      if (path === '/lite' || path === '/lite/') return new Response(LITE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
+      if (path === '/lite' || path === '/lite/') return Response.redirect(url.origin + '/basic', 301);   // robo lite was folded into robo basic
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       // the vita app is too big to carry in the worker (3 MB limit), so it lives on the github release
       // too big to carry in the worker: they live on github releases, and the worker passes them through (no redirect, so FBI's QR install gets the file straight)
@@ -508,11 +512,6 @@ export default {
     // everything else is robo's brain. if you set a ROBO_KEY secret, only people with the key can use it
     if (env.ROBO_KEY && !sameKey(request.headers.get('X-Robo-Key') || '', env.ROBO_KEY)) return reply({ error: 'wrong robo key' }, 401);
     if (request.method === 'GET' && path === '/api/tags') { const back = await tiredUntil(); return reply({ models: [{ name: 'llama-cloud' }], tired: !!back, back, backIn: back ? Math.max(0, Math.round((back - Date.now()) / 1000)) : 0 }); }   // free check, no ai used
-    if (request.method === 'GET' && path === '/voice.mp3') {   // robo lite: old browsers play his voice from a plain link
-      const slow = await tooMuch(request, env, '/speak', url); if (slow) return slow;
-      try { return await speak(request, env, ctx, false, url.searchParams.get('text') || ''); }
-      catch (e) { if (OUT.test(e.message)) markTired(ctx); return reply({}, 500); }
-    }
     if (request.method !== 'POST') return reply({}, 404);
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BYTES) return reply({}, 413);
     const slow = await tooMuch(request, env, path, url);
