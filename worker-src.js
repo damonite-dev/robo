@@ -403,6 +403,8 @@ export default {
         catch (e) { return reply({ voice_problem: e.message }, 500); }
       }
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
+      // the vita app is too big to carry in the worker (3 MB limit), so it lives on the github release
+      if (path === '/vita/robo.vpk') return Response.redirect('https://github.com/damonite-dev/robo/releases/download/vita/robo.vpk', 302);
       if (path === '/pd/robo-playdate.zip') return PDZIP ? new Response(fromB64(PDZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-playdate.zip"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
       if (path === '/kai/robo-kaios.zip') return new Response(fromB64(KAIZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-kaios.zip"', 'Cache-Control': 'max-age=3600' } });
       const app = APPS[path.split('/')[1]];

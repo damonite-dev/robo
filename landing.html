@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>robo</title>
-<meta name="description" content="a robot face you can talk to. runs in your browser, on phones, chromebooks, kaios flip phones, playdate and 3ds.">
+<meta name="description" content="a robot face you can talk to. runs in your browser, on phones, chromebooks, kaios flip phones, playdate, 3ds and ps vita.">
 <meta property="og:title" content="robo">
 <meta property="og:description" content="a robot face you can talk to.">
 <meta property="og:image" content="/icon-512.png">
@@ -62,7 +62,7 @@
   .badge { position: relative; display: inline-block; margin: 4px 0 16px; }
   .badge img { width: 190px; height: auto; display: block; background: #fff; border-radius: 8px; }
   a.badge.pd img { background: none; border-radius: 0; }
-  a.badge.ds svg { display: block; }
+  a.badge.ds svg, a.badge.vita svg { display: block; }
   .badge span { position: absolute; top: -8px; right: -10px; font-size: 12px; background: #ffcf5c; color: #05090b; border-radius: 99px; padding: .15em .6em; font-weight: 700; }
 
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -71,7 +71,7 @@
 <body>
 <nav>
   <a class="logo mono" href="#top"><img src="/icon-192.png" alt="">robo</a>
-  <div class="links"><a href="#kaios">kaios</a><a href="#playdate">playdate</a><a href="#3ds">3ds</a><a href="https://damonite.com">damonite</a></div>
+  <div class="links"><a href="#kaios">kaios</a><a href="#playdate">playdate</a><a href="#3ds">3ds</a><a href="#vita">vita</a><a href="https://damonite.com">damonite</a></div>
 </nav>
 
 <main id="top">
@@ -92,7 +92,7 @@
       <li>"flip a coin" / "roll a die"</li>
       <li>"tell me a joke" <span>they're not good</span></li>
     </ul>
-    <p class="works">works on chromebooks, computers, phones, kaios flip phones, playdate and 3ds.</p>
+    <p class="works">works on chromebooks, computers, phones, kaios flip phones, playdate, 3ds and ps vita.</p>
   </section>
 
   <section id="kaios">
@@ -150,6 +150,30 @@
           <li>for his voice, run DSP1 once. without it he still writes his answers</li>
         </ol>
         <p class="small">controls: hold Ⓐ to talk, Ⓑ to stop him talking, Ⓨ for voice on/off. circle pad moves his eyes, tap the bottom screen to poke him. he needs wi-fi.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="vita">
+    <h2>ps vita</h2>
+    <div class="kai">
+      <div>
+        <p>robo runs on a modded ps vita. his face fills the screen and his words show up under it as he talks. he uses the vita's own mic.</p>
+        <a class="badge vita" href="/vita/robo.vpk" download aria-label="Download for PS Vita"><svg viewBox="0 0 330 98" width="190" role="img" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="327" height="95" rx="14" fill="#000" stroke="#a6a6a6" stroke-width="3"/>
+            <rect x="12" y="30" width="80" height="38" rx="17" fill="none" stroke="#fff" stroke-width="4"/>
+            <rect x="32" y="37" width="40" height="24" fill="#6dffb0"/>
+            <circle cx="23" cy="49" r="3" fill="#fff"/><circle cx="81" cy="49" r="3" fill="#fff"/>
+            <text x="104" y="40" fill="#fff" font-family="system-ui, sans-serif" font-size="17" font-weight="700" letter-spacing="1">DOWNLOAD FOR</text>
+            <text x="102" y="82" fill="#fff" font-family="system-ui, sans-serif" font-size="46" font-weight="800">VITA</text>
+            <text x="222" y="80" fill="#a6a6a6" font-family="system-ui, sans-serif" font-size="18">homebrew</text>
+          </svg></a>
+        <ol>
+          <li>copy robo.vpk to your vita (ux0:)</li>
+          <li>install it with vitashell</li>
+          <li>open him from the home screen</li>
+        </ol>
+        <p class="small">controls: hold ✕ to talk, ◯ to stop him talking, △ for voice on/off. left stick moves his eyes, tap the screen to poke him. he needs wi-fi. no auto updates on vita yet, grab the new vpk from here.</p>
       </div>
     </div>
   </section>
