@@ -607,13 +607,18 @@ async function alexa(request, env, ctx, url) {
   if (env.ALEXA_SKILL_ID && appId !== env.ALEXA_SKILL_ID) { console.log('alexa: other skill', appId); return new Response('not robo', { status: 400 }); }
   const user = 'alexa:' + String(it.session?.user?.userId || sys.user?.userId || 'someone').slice(-40);
   // his own voice when it's ready in time (alexa waits 8 seconds max), alexa's voice if not
+  // each sentence is made at the same time (way faster than one long line), then played back to back
   const say = async (text, budget) => {
+    const parts = (text.match(/[^.!?]+[.!?]+["')]*|[^.!?]+$/g) || [text]).map(x => x.trim()).filter(Boolean);
+    const started = Date.now();
     const ok = await Promise.race([
-      speak(new Request(url.origin + '/speak', { headers: { 'CF-Connecting-IP': user } }), env, ctx, false, text).then(r => r.status === 200).catch(() => false),
+      Promise.all(parts.map(x => speak(new Request(url.origin + '/speak', { headers: { 'CF-Connecting-IP': user } }), env, ctx, false, x).then(r => r.status === 200).catch(() => false))).then(all => all.every(Boolean)),
       new Promise(r => setTimeout(() => r(false), Math.max(0, budget))),
     ]);
+    console.log('alexa voice', ok ? 'ready' : 'too slow, alexa reads it', Date.now() - started + 'ms', parts.length + ' part(s)');
     if (!ok) return '<speak>' + xmlEsc(text) + '</speak>';
-    return '<speak><audio src="' + xmlEsc(url.origin + '/alexa/voice.mp3?t=' + encodeURIComponent(text) + '&s=' + await alexaVoiceSig(env, text)) + '"/></speak>';
+    const links = await Promise.all(parts.map(async x => '<audio src="' + xmlEsc(url.origin + '/alexa/voice.mp3?t=' + encodeURIComponent(x) + '&s=' + await alexaVoiceSig(env, x)) + '"/>'));
+    return '<speak>' + links.join('') + '</speak>';
   };
   const out = async (text, end, last, budget = 3000) => {
     const [main, again] = await Promise.all([say(text, budget), end ? null : say('Anything else?', Math.min(1500, budget))]);
@@ -648,7 +653,8 @@ async function alexa(request, env, ctx, url) {
   catch (e) { console.log('alexa problem:', e.message); got = {}; }
   if (got.tired) { const h = Math.round((got.backIn || 0) / 3600); return await out("I'm out of juice for today. Back " + (h >= 1 ? 'in about ' + h + (h === 1 ? ' hour.' : ' hours.') : 'soon.'), true); }
   if (!got.say) return await out('My brain glitched. Try again?', false);
-  return await out(got.say, false, { q, a: got.say }, 6300 - (Date.now() - t0));
+  console.log('alexa brain', Date.now() - t0 + 'ms');
+  return await out(got.say, false, { q, a: got.say }, 7000 - (Date.now() - t0));
 }
 
 // ---------- the door ----------
