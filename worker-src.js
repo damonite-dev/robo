@@ -410,9 +410,9 @@ export default {
       // too big to carry in the worker: they live on github releases, and the worker passes them through (no redirect, so FBI's QR install gets the file straight)
       const RELEASES = { '/3ds/robo.cia': '3ds/robo.cia', '/vita/robo.vpk': 'vita/robo.vpk' };
       if (RELEASES[path]) {
-        const r = await fetch('https://github.com/damonite-dev/robo/releases/download/' + RELEASES[path], { cf: { cacheTtl: 300 } });
+        const r = await fetch('https://github.com/damonite-dev/robo/releases/download/' + RELEASES[path], { cf: { cacheTtl: 0 } });
         if (!r.ok) return new Response('not up yet', { status: 404 });
-        const h = { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="' + RELEASES[path].split('/')[1] + '"', 'Cache-Control': 'max-age=300' };
+        const h = { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="' + RELEASES[path].split('/')[1] + '"', 'Cache-Control': 'no-cache' };
         if (r.headers.get('Content-Length')) h['Content-Length'] = r.headers.get('Content-Length');   // FBI shows progress with it
         return new Response(r.body, { headers: h });
       }
