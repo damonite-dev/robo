@@ -65,10 +65,86 @@ public class MainActivity extends Activity {
         menu.setVisibility(View.GONE);
         root.addView(menu, new FrameLayout.LayoutParams(-1, -1));
 
+        // first launch: how should he sound? (under the menu, so the menu still covers it)
+        voiceCard = buildVoiceCard();
+        voiceCard.setVisibility(View.GONE);
+        FrameLayout.LayoutParams vp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        vp.setMargins(dp(16), 0, dp(16), dp(24));
+        root.addView(voiceCard, root.indexOfChild(menu), vp);
+
         setContentView(root);
         restyle();
         hideBars();
         handle(getIntent());
+        if (!robo.prefs.getBoolean("askedVoice", false)) {
+            robo.warmPhoneVoice();
+            robo.postDelayed(new Runnable() { public void run() { showVoiceCard(); } }, 6500);   // after he powers on
+        }
+    }
+
+    // ---------- first launch: "how should robo sound?" ----------
+    private LinearLayout voiceCard;
+    private final LinearLayout[] voiceOpts = new LinearLayout[2];
+    private LinearLayout buildVoiceCard() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(16), dp(16), dp(16), dp(14));
+        c.setClickable(true);   // taps on the card don't reach his face
+        TextView title = label("how should robo sound?", 17); title.setTypeface(Typeface.DEFAULT_BOLD); title.setGravity(Gravity.CENTER);
+        c.addView(title);
+        String[][] o = { { "▶ his real voice", "sounds the same everywhere. uses up your daily chats faster" },
+                         { "▶ this phone's voice", "free and instant. sounds different on each phone" } };
+        final String[] lines = { "This is my real voice. It sounds the same everywhere.", "This is your phone's voice. It's free and instant." };
+        for (int i = 0; i < 2; i++) {
+            final int which = i;
+            LinearLayout b = new LinearLayout(this);
+            b.setOrientation(LinearLayout.VERTICAL);
+            b.setPadding(dp(14), dp(10), dp(14), dp(10));
+            TextView a = label(o[i][0], 15), d = label(o[i][1], 12);
+            d.setAlpha(.7f);
+            b.addView(a); b.addView(d);
+            b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                robo.setVoice(which);   // 0 = robo's voice, 1 = the phone's
+                markVoice();
+                robo.sample(lines[which]);
+            } });
+            voiceOpts[i] = b;
+            c.addView(b, gap(10));
+        }
+        TextView ok = label("sounds good", 15);
+        ok.setGravity(Gravity.CENTER); ok.setTypeface(Typeface.DEFAULT_BOLD);
+        ok.setPadding(dp(14), dp(11), dp(14), dp(11)); ok.setTag("solid");
+        ok.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            robo.prefs.edit().putBoolean("askedVoice", true).apply();
+            robo.save();
+            voiceCard.setVisibility(View.GONE);
+        } });
+        c.addView(ok, gap(12));
+        TextView note = small("tap one to hear it. you can change it later in the menu");
+        note.setGravity(Gravity.CENTER);
+        c.addView(note, gap(4));
+        return c;
+    }
+    private void showVoiceCard() {
+        if (robo.prefs.getBoolean("askedVoice", false) || isFinishing()) return;
+        restyleVoiceCard();
+        voiceCard.setVisibility(View.VISIBLE);
+    }
+    private void markVoice() {
+        for (int i = 0; i < 2; i++) {
+            GradientDrawable d = box(i == robo.voice ? .9f : .4f);
+            if (i == robo.voice) d.setColor(fade(tint(), .14f));
+            voiceOpts[i].setBackground(d);
+        }
+    }
+    private void restyleVoiceCard() {
+        GradientDrawable bg = box(.6f); bg.setColor(Face.BG); bg.setCornerRadius(dp(18));
+        voiceCard.setBackground(bg);
+        restyle(voiceCard);
+        View ok = voiceCard.findViewWithTag("solid");
+        GradientDrawable s = new GradientDrawable(); s.setCornerRadius(dp(12)); s.setColor(tint());
+        ok.setBackground(s); ((TextView) ok).setTextColor(Face.BG);
+        markVoice();
     }
 
     int dp(float v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }

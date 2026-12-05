@@ -87,17 +87,18 @@ static class Brain
         var j = Json(r.body);
         a.say = Str(j, "say"); a.heard = Str(j, "heard"); a.error = Str(j, "error");
         a.tired = Bool(j, "tired"); a.backIn = Num(j, "backIn");
-        if (withVoice && a.say != "" && !a.tired)
-        {
-            var v = Http("/speak?pcm=1", "application/json", Encoding.UTF8.GetBytes(Enc(new Dictionary<string, object> { { "text", a.say } })), null, 45000);
-            if (v.status == 200 && v.body != null && v.body.Length > 2000)
-            {
-                var s = new short[v.body.Length / 2];
-                Buffer.BlockCopy(v.body, 0, s, 0, s.Length * 2);
-                a.voice = s;
-            }
-        }
+        if (withVoice && a.say != "" && !a.tired) a.voice = Voice(a.say);
         return a;
+    }
+
+    // robo's own voice for some words, as 16k pcm (null if it didn't work)
+    public static short[] Voice(string text)
+    {
+        var v = Http("/speak?pcm=1", "application/json", Encoding.UTF8.GetBytes(Enc(new Dictionary<string, object> { { "text", text } })), null, 45000);
+        if (v.status != 200 || v.body == null || v.body.Length <= 2000) return null;
+        var s = new short[v.body.Length / 2];
+        Buffer.BlockCopy(v.body, 0, s, 0, s.Length * 2);
+        return s;
     }
 
     static byte[] Wav(short[] pcm)
