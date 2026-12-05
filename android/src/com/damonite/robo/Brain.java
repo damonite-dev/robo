@@ -77,6 +77,16 @@ final class Brain {
 
     // what he hears -> what he says (+ his voice, if voice is on)
     static Answer ask(short[] pcm, int rate, String lastQ, String lastA, boolean withVoice) {
+        return ask("audio/wav", wav(pcm, rate), lastQ, lastA, withVoice);
+    }
+    // typed: skips his ears
+    static Answer ask(String typed, String lastQ, String lastA, boolean withVoice) {
+        try {
+            JSONObject j = new JSONObject(); j.put("text", typed);
+            return ask("application/json", j.toString().getBytes(StandardCharsets.UTF_8), lastQ, lastA, withVoice);
+        } catch (Exception e) { return new Answer(); }
+    }
+    private static Answer ask(String ctype, byte[] body, String lastQ, String lastA, boolean withVoice) {
         Answer a = new Answer();
         String now = new SimpleDateFormat("EEEE M/d/yyyy h:mm a", Locale.US).format(new Date());
         String last = null;
@@ -87,7 +97,7 @@ final class Brain {
             } catch (Exception e) { }
         }
         String[] hdr = last != null ? new String[] { "X-Robo-Now", now, "X-Robo-Last", last } : new String[] { "X-Robo-Now", now };
-        Reply r = http("/ask", "audio/wav", wav(pcm, rate), hdr, 45000);
+        Reply r = http("/ask", ctype, body, hdr, 45000);
         a.status = r.status;
         JSONObject j = json(r.body);
         a.say = j.optString("say", ""); a.heard = j.optString("heard", ""); a.error = j.optString("error", "");
@@ -112,6 +122,46 @@ final class Brain {
          .putInt(rate).putInt(rate * 2).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(pcm.length * 2);
         for (short s : pcm) b.putShort(s);
         return b.array();
+    }
+
+    // ---------- weather (open-meteo, same as the website) ----------
+    static final class Place { String name; double lat, lon; }
+    static Place find(String city) {   // city or zip -> a place, or null
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + URLEncoder.encode(city, "UTF-8")).openConnection();
+            c.setConnectTimeout(10000); c.setReadTimeout(15000);
+            JSONObject j = json(readAll(c.getInputStream()));
+            org.json.JSONArray r = j.optJSONArray("results");
+            if (r == null || r.length() == 0) return null;
+            JSONObject p = r.getJSONObject(0);
+            Place pl = new Place();
+            pl.lat = p.getDouble("latitude"); pl.lon = p.getDouble("longitude");
+            String admin = p.optString("admin1", "");
+            pl.name = p.optString("name", city) + (admin.isEmpty() ? "" : ", " + admin);
+            return pl;
+        } catch (Exception e) { return null; }
+    }
+    static String weather(double lat, double lon) {   // "72°F · Clear · H 75 L 58", or null
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
+                + "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&timezone=auto&forecast_days=1").openConnection();
+            c.setConnectTimeout(10000); c.setReadTimeout(15000);
+            JSONObject j = json(readAll(c.getInputStream()));
+            JSONObject now = j.getJSONObject("current"), day = j.getJSONObject("daily");
+            return Math.round(now.getDouble("temperature_2m")) + "°F · " + sky(now.getInt("weather_code"))
+                + " · H " + Math.round(day.getJSONArray("temperature_2m_max").getDouble(0)) + " L " + Math.round(day.getJSONArray("temperature_2m_min").getDouble(0));
+        } catch (Exception e) { return null; }
+    }
+    static String sky(int code) {
+        if (code == 0) return "Clear";
+        if (code <= 2) return "Partly cloudy";
+        if (code == 3) return "Cloudy";
+        if (code <= 48) return "Foggy";
+        if (code <= 67) return "Rainy";
+        if (code <= 77) return "Snowy";
+        if (code <= 82) return "Showers";
+        if (code <= 86) return "Snow showers";
+        return "Thunderstorm";
     }
 
     static String clock(double secondsFromNow) {

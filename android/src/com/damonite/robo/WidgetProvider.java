@@ -35,7 +35,9 @@ public class WidgetProvider extends AppWidgetProvider {
         if (ids == null || ids.length == 0) return;
         boolean asleep = t != null && t.ok && t.tired;
         Bitmap b = Bitmap.createBitmap(480, 300, Bitmap.Config.ARGB_8888);
-        Face.still(new Canvas(b), 480, 300, asleep ? Face.ASLEEP : MOODS[new Random().nextInt(MOODS.length)], asleep);
+        android.content.SharedPreferences p = c.getSharedPreferences("robo", 0);
+        Face.still(new Canvas(b), 480, 300, asleep ? Face.ASLEEP : MOODS[new Random().nextInt(MOODS.length)], asleep,
+            Face.COLORS[p.getInt("color", 0) % Face.COLORS.length], p.getInt("style", 0));
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.robo_widget);
         v.setImageViewBitmap(R.id.face, b);
         v.setTextViewText(R.id.line, asleep ? (t.backIn > 0 ? "napping. back around " + Brain.clock(t.backIn) : "napping")
