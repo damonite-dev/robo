@@ -60,7 +60,7 @@ Push to `main` on GitHub (damonite-dev/robo) and Cloudflare Workers Builds deplo
 ### Cloudflare Workers AI
 - Brain: llama-3.1-8b-instruct-fp8-fast (falls back to llama-3.2-3b). Ears: whisper-large-v3-turbo (+ whisper-tiny-en for wake checks). Voice: Deepgram aura-1, speaker `arcas` (the cheapest voice on the free credits; the user asked for cheapest. `VOICE_MODEL=2` brings back aura-2 `odysseus`, which they picked before).
 - Free tier: 10k neurons/day, resets 00:00 UTC (4pm Pacific). Out of credits = error `4006` → worker remembers "tired" until reset → Robo naps with a "back around 4:00 PM" card and a notify-me button.
-- Credit savers already in place: free device voice by default where it sounds good, voice cache, max_tokens 80 / two sentences, cheap wake-word checks.
+- Credit savers already in place: free device voice by default where it sounds good, voice cache, max_tokens 80 / two sentences, cheap wake-word checks, and `VOICE_BUDGET` (fresh voice stops at ~6500 neurons/day so the rest stays for chatting; past it `/speak` gives 503 `resting` and apps fall back to device voice / alexa voice / text).
 - Spam guard: per-IP rate limit (LIMITER binding) + daily points per IP (`DAILY`, `COST`). 1 point ≈ 10 neurons: text is ~1-2 points, his voice is the expensive part (`VOICE_COST`, only charged when the line isn't cached yet). The whole free day is only ~60 fresh voiced chats total (aura-1), ~1000 typed ones. Owner bypasses with the `OWNER_KEY` secret via the `X-Robo-Key` header.
 
 ## Secrets: never commit or print
