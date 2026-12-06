@@ -24,7 +24,7 @@ button:hover{border-color:#6dffb0}button.on{background:#6dffb0;color:#05090b}but
 <h2>robo voices</h2><p>tap one to hear robo in that voice. each sample is the same line. tell claude which one you like.</p>
 <h2>aura 2 (newer)</h2><div class=g id=a2></div><h2>aura 1 (older)</h2><div class=g id=a1></div>
 <script>
-const NOTE={apollo:'energetic',odysseus:'calm, pro (now)',arcas:'calm',aries:'confident',hermes:'clear',hyperion:'deep, steady',draco:'assertive',athena:'smooth, pro',amalthea:'warm',electra:'energetic',harmonia:'soothing',helios:'energetic',stella:'energetic',zeus:'powerful',asteria:'sassy lol'};
+const NOTE={apollo:'energetic',odysseus:'calm, pro',arcas:'calm (now)',aries:'confident',hermes:'clear',hyperion:'deep, steady',draco:'assertive',athena:'smooth, pro',amalthea:'warm',electra:'energetic',harmonia:'soothing',helios:'energetic',stella:'energetic',zeus:'powerful',asteria:'sassy lol'};
 let now=null;
 function add(id,list,model){for(const v of list){const b=document.createElement('button');b.innerHTML=v+'<small>'+(NOTE[v]||'')+'</small>';
 b.onclick=()=>{if(now){now.pause();document.querySelectorAll('.on').forEach(x=>x.classList.remove('on'))}b.classList.add('on');now=new Audio('/voicetest?speaker='+v+(model==1?'&model=1':''));now.onended=()=>b.classList.remove('on');now.play()};
@@ -50,9 +50,9 @@ const NAME = /\b(robo|robbo|roboh|robow|robos|rowbo|row bo|rubo|robot|robots|row
 const HEYISH = /\b(hey|hay|hi|ok|okay|yo)\b|\b(rob|row|rub)/i;
 const VOICE = '@cf/deepgram/aura-1';   // melotts got retired nov 2026
 const VOICE2 = '@cf/deepgram/aura-2-en';   // newer, more expressive, costs 2x (but lines he's said before are free)
-// default: aura 2 "odysseus", calm and professional, like a real assistant (picked on /voices). VOICE_MODEL = 1 goes back to aura 1
-const voiceModel = env => String(env.VOICE_MODEL) === '1' ? VOICE : VOICE2;
-const speakerOf = env => env.SPEAKER || (voiceModel(env) === VOICE2 ? 'odysseus' : 'orion');
+// default: aura 1 "arcas", calm. it's the cheapest voice on the free credits (half of aura 2). VOICE_MODEL = 2 goes back to aura 2 "odysseus"
+const voiceModel = env => String(env.VOICE_MODEL) === '2' ? VOICE2 : VOICE;
+const speakerOf = env => env.SPEAKER || (voiceModel(env) === VOICE2 ? 'odysseus' : 'arcas');
 const HINT = 'Hey Robo. Set a timer, wake me up, add it to my list, search for Minecraft, Adventure Time.';
 const MAX_BYTES = 10_000_000;
 
@@ -355,13 +355,13 @@ async function play(request) {
 
 // ---------- spam guard: nobody (or no bot) can burn the whole day's free ai ----------
 // every request costs points, roughly 1 point = 10 neurons (cloudflare's real prices, checked dec 2026):
-// ears ~4 neurons, brain ~5, but his voice ~340 (aura-2 is $0.030 per 1k characters). so text is nearly free and the voice is what's counted.
+// ears ~4 neurons, brain ~5, but his voice ~80 (aura-1 is $0.015 per 1k characters, aura-2 twice that). so text is nearly free and the voice is what's counted.
 // a voice line he's said before comes from the cache (no neurons), so the voice is only charged when it's made fresh (see speak()).
 // LIMITER (wrangler.jsonc) = points per person per minute, DAILY = per person per day. the whole free day (10,000 neurons) is ~1000 points.
 // you skip all of it: set the OWNER_KEY secret in cloudflare, then open robo once as /?key=yourkey
 const COST = { '/api/chat': 1, '/speak': 1, '/transcribe': 1, '/play': 1, '/pd/ask': 2, '/ask': 2 };
-const VOICE_COST = 30;   // added on top of /speak's 1 when he has to make new audio
-const DAILY = 600;       // ~18 fresh voiced chats, or ~300 typed ones. one person can't use up the whole day for everyone
+const VOICE_COST = 15;   // added on top of /speak's 1 when he has to make new audio
+const DAILY = 600;       // ~37 fresh voiced chats, or ~300 typed ones. one person can't use up the whole day for everyone
 const SITE_DAILY = 200;  // each website robo is embedded on (embed.js) shares this per day, on top of each visitor's own limit
 const SITE_OUT = "This site's chats with me are used up for today. Come talk to me at robo.damonite.com.";
 const siteOf = request => { const s = String(request.headers.get('X-Robo-Site') || '').toLowerCase().replace(/[^a-z0-9.-]/g, '').slice(0, 80); return s && !/(^|\.)damonite\.com$|workers\.dev$/.test(s) ? s : ''; };
