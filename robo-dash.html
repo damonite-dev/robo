@@ -782,10 +782,18 @@ function voiceBus() {
   return bus;
 }
 const clips = new Map();   // short things he already said play instantly
+// when his voice changes, say so once: his cloud voice resting for the day, or the free voice becoming the default
+let voiceResting = false, toldResting = false;
+function voiceNote(device) {
+  if (!voiceResting || toldResting) return;
+  toldResting = true;
+  hint(device ? "my cloud voice is out for today, so i'm using your device's voice" : 'my voice is out for today, so just words for now');
+}
 async function clipFor(text) {
   if (useFree()) throw new Error('free voice');   // the device says it instead, no credits
   if (clips.has(text)) return clips.get(text);
   const r = await limit(fetch(api('/speak'), { method: 'POST', body: JSON.stringify({ text }) }), 20000);
+  if (r.status === 503) voiceResting = true;   // his cloud voice used up today's share (worker VOICE_BUDGET)
   if (!r.ok) throw new Error(r.status);
   let clip;
   if (KAI) {
@@ -1059,7 +1067,7 @@ function say(text, mood) {
   talking = false;
   const turn = spoken + 1;    // speak() bumps it once
   const you = $('answer').querySelector('small') ? $('answer').querySelector('small').textContent.replace(/^you: /, '') : '';
-  speak(text).then(ok => { if (!ok && turn === spoken) { cap = null; note(text, you); talking = true; if (!deviceVoice(text)) mumble(); } });
+  speak(text).then(ok => { if (!ok && turn === spoken) { cap = null; note(text, you); talking = true; const dv = deviceVoice(text); if (!dv) mumble(); voiceNote(dv); } });
   captionBegin(you, text);
 }
 let aiHost = '192.168.4.20', thinking = false, thinkingSince = 0;
@@ -2287,7 +2295,9 @@ setTimeout(showRecharge, 0);
 
 // ---- his voice on cloud robo: "free" = the device's own good voice (costs nothing), "cloud" = odysseus (uses credits) ----
 let voicePick = '';
-try { voicePick = localStorage.getItem('roboVoice') || ''; } catch (e) {}
+// roboVoice2: everyone starts on the free voice again (dec 2026, to save credits). people who had picked cloud get told once
+let wasCloud = false;
+try { const old = localStorage.getItem('roboVoice'); voicePick = localStorage.getItem('roboVoice2') || (old === 'free' ? 'free' : ''); wasCloud = !voicePick && old === 'cloud'; } catch (e) {}
 function freeVoice() {
   if (!('speechSynthesis' in window)) return null;
   const vs = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
@@ -2296,7 +2306,7 @@ function freeVoice() {
 }
 const useFree = () => onCloud() && !!freeVoice() && voicePick !== 'cloud';   // free is the default whenever the device has a good voice
 function setVoicePick(pick) {
-  voicePick = pick; try { localStorage.setItem('roboVoice', pick); } catch (e) {}
+  voicePick = pick; wasCloud = false; try { localStorage.setItem('roboVoice2', pick); localStorage.removeItem('roboVoice'); } catch (e) {}
   showVoiceTile();
 }
 function showVoiceTile() {
@@ -2323,6 +2333,7 @@ function voiceCard() {
   const wait = setInterval(() => {   // after he's powered on and not busy
     if (voicePick || FACE_ONLY || KAI || EMBED) return clearInterval(wait);
     if (!booted || thinking || talking || !onCloud() || !freeVoice()) return;
+    if (wasCloud) card.querySelector('b').textContent = "robo's on this device's voice now, to save credits. want his real voice back?";
     clearInterval(wait); mark(); card.hidden = false;
   }, 700);
   setTimeout(() => clearInterval(wait), 60000);   // no good free voice showed up: nothing to ask
