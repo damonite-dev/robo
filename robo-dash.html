@@ -201,7 +201,7 @@
     <div id="settings" hidden>
       <form id="form"><input id="city" placeholder="City or ZIP" aria-label="City or ZIP"><button>save</button></form>
       <form id="brain"><input id="host" placeholder="AI computer IP" aria-label="AI computer IP address"><input id="pass" placeholder="robo key" aria-label="Robo key" hidden><button>save</button></form>
-      <div class="row"><button id="heyrobo" type="button" hidden>hey robo: off</button><button id="voicepick" type="button" hidden></button><button id="tapmode" type="button">tap to talk: off</button><button id="color" type="button"></button><button id="style" type="button"></button><button id="clean" type="button"></button><button id="nightdim" type="button">night dim: on</button><button id="full" type="button"><span>full screen</span><i>go</i></button></div>
+      <div class="row"><button id="heyrobo" type="button" hidden>hey robo: off</button><button id="voicepick" type="button" hidden></button><button id="tapmode" type="button">tap to talk: on</button><button id="color" type="button"></button><button id="style" type="button"></button><button id="clean" type="button"></button><button id="nightdim" type="button">night dim: on</button><button id="full" type="button"><span>full screen</span><i>go</i></button></div>
       <div id="status"></div>
     </div>
     <div id="handle"></div>
@@ -1352,8 +1352,8 @@ if ((served && navigator.mediaDevices && window.MediaRecorder) || googleOk) {
 }
 
 // ---- mute and tap to talk ----
-let muted = false, tapTalk = false;
-try { muted = !!localStorage.getItem('roboMute'); tapTalk = !!localStorage.getItem('roboTap'); } catch (e) {}
+let muted = false, tapTalk = true;   // tap to talk is on unless you turned it off
+try { muted = !!localStorage.getItem('roboMute'); tapTalk = localStorage.getItem('roboTap') !== ''; } catch (e) {}
 function showToggles() {
   $('mute').textContent = muted ? 'sound off' : 'sound on'; $('mute').classList.toggle('on', !muted);
   tile($('tapmode'), 'tap to talk', tapTalk);
