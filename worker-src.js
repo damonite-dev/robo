@@ -255,6 +255,17 @@ async function voice(env, words, pcm) {
   if (typeof b64 !== 'string') throw new Error('voice gave back ' + JSON.stringify(out).slice(0, 200));
   return reply(fromB64(b64.replace(/^data:[^,]*,/, '')), 200, 'audio/mpeg');
 }
+// his voice is ~97% of the free day. so fresh voice only gets VOICE_BUDGET neurons a day, and the rest stays for his brain + ears
+// (~700+ chats). past it, /speak says 503 and every app falls back: the website uses the device's voice, alexa reads it in her voice,
+// the homebrew ports just show the words. so he keeps chatting all day instead of napping after ~10 voiced chats.
+// counted in the cache, which is per cloudflare datacenter, so it's a rough guard, not exact (the real 4006 nap still catches the rest).
+const VOICE_BUDGET = 6500;
+const voiceDayKey = () => new Request('https://robo-state.cache/voice-used/' + new Date().toISOString().slice(0, 10));
+async function voiceUsed() { try { const h = await caches.default.match(voiceDayKey()); return h ? Number(await h.text()) || 0 : 0; } catch (e) { return 0; } }
+const voiceNeurons = (env, words) => Math.ceil(words.length * (voiceModel(env) === VOICE2 ? 2.73 : 1.37));   // $0.015 (aura 1) / $0.030 (aura 2) per 1k characters
+function addVoiceUse(ctx, n) {
+  ctx.waitUntil((async () => caches.default.put(voiceDayKey(), new Response(String(await voiceUsed() + n), { headers: { 'Cache-Control': 'max-age=90000' } })))().catch(() => {}));
+}
 // ?pcm=1: raw 16-bit 16khz mono audio instead of mp3 (the 3ds can play that straight up)
 async function speak(request, env, ctx, pcm, given) {
   const text = given !== undefined ? given : (await request.json()).text;
@@ -267,8 +278,10 @@ async function speak(request, env, ctx, pcm, given) {
   const key = new Request('https://robo-voice.cache/' + speaker + '/' + encodeURIComponent(words.toLowerCase()));
   const old = await cache.match(key);
   if (old) return new Response(await old.arrayBuffer(), { headers: { 'Content-Type': type, ...CORS } });   // whole thing at once: the playdate needs a real Content-Length
+  if (await voiceUsed() >= VOICE_BUDGET) return reply({ error: 'his voice is resting for today, the words still work', resting: true }, 503);
   chargeVoice(request, env, ctx);   // only new lines cost (the cache hit above returned already)
   const fresh = await voice(env, words, pcm);
+  addVoiceUse(ctx, voiceNeurons(env, words));
   const bytes = await fresh.arrayBuffer();
   ctx.waitUntil(cache.put(key, new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=2592000' } })));
   return new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'no-store', ...CORS } });
