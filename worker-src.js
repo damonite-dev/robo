@@ -623,11 +623,12 @@ async function alexa(request, env, ctx, url) {
   const user = 'alexa:' + String(it.session?.user?.userId || sys.user?.userId || 'someone').slice(-40);
   // his own voice when it's ready in time (alexa waits 8 seconds max), alexa's voice if not
   // each sentence is made at the same time (way faster than one long line), then played back to back
+  let voiceRested = false;   // his voice hit the day's VOICE_BUDGET: tell them once per session why alexa's reading
   const say = async (text, budget) => {
     const parts = (text.match(/[^.!?]+[.!?]+["')]*|[^.!?]+$/g) || [text]).map(x => x.trim()).filter(Boolean);
     const started = Date.now();
     const ok = await Promise.race([
-      Promise.all(parts.map(x => speak(new Request(url.origin + '/speak', { headers: { 'CF-Connecting-IP': user } }), env, ctx, false, x).then(r => r.status === 200).catch(() => false))).then(all => all.every(Boolean)),
+      Promise.all(parts.map(x => speak(new Request(url.origin + '/speak', { headers: { 'CF-Connecting-IP': user } }), env, ctx, false, x).then(r => { if (r.status === 503) voiceRested = true; return r.status === 200; }).catch(() => false))).then(all => all.every(Boolean)),
       new Promise(r => setTimeout(() => r(false), Math.max(0, budget))),
     ]);
     console.log('alexa voice', ok ? 'ready' : 'too slow, alexa reads it', Date.now() - started + 'ms', parts.length + ' part(s)');
@@ -637,7 +638,9 @@ async function alexa(request, env, ctx, url) {
   };
   const out = async (text, end, last, budget = 3000) => {
     const [main, again] = await Promise.all([say(text, budget), end ? null : say('Anything else?', Math.min(1500, budget))]);
-    const r = { version: '1.0', sessionAttributes: last ? { last } : {}, response: { outputSpeech: { type: 'SSML', ssml: main }, shouldEndSession: end } };
+    const told = !!it.session?.attributes?.toldVoice, tell = voiceRested && !told;
+    const r = { version: '1.0', sessionAttributes: { ...(last ? { last } : {}), ...(told || tell ? { toldVoice: true } : {}) },
+      response: { outputSpeech: { type: 'SSML', ssml: tell ? main.replace('<speak>', "<speak>My real voice is resting for today, so Alexa's reading for me. ") : main }, shouldEndSession: end } };
     if (again) r.response.reprompt = { outputSpeech: { type: 'SSML', ssml: again } };
     if (last) r.response.card = { type: 'Simple', title: 'robo', content: 'you: ' + last.q + '\nrobo: ' + last.a };
     return reply(r);
