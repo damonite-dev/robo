@@ -1,6 +1,6 @@
 // cloudflare reads this when it deploys robo from github
 {
-  "name": "robo",                       // must match the worker's name in cloudflare
+  "name": "robo3",                      // must match the worker's name in cloudflare. robo3 since dec 14 2026: "robo" got blocked (kaiads sdk)
   "main": "robo-worker.js",             // made by build_worker.py (face + kaios app + brain, all in one file)
   "compatibility_date": "2026-11-01",
   "ai": { "binding": "AI" },            // workers ai: his ears, brain and voice

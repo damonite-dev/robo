@@ -7,8 +7,9 @@ CLOUD = 'https://robo.damianthegenius.workers.dev'
 VERSION = '3.0.1'
 subprocess.run([sys.executable, 'build_kaios.py', CLOUD], check=True, capture_output=True)
 out = Path('launcher-build'); shutil.rmtree(out, ignore_errors=True); shutil.copytree('kaios', out)
+(out / 'kaiads.v5.min.js').unlink(missing_ok=True)   # this zip ends up inside the worker: no kaiads sdk there (cloudflare blocks it)
 page = (out / 'index.html').read_text()
-page = page.replace('<script src="app.js" defer></script>', '<script src="app.js" defer></script><script src="boot.js" defer></script>')
+page = page.replace('<script src="kaiads.v5.min.js" defer></script>', '').replace('<script src="app.js" defer></script>', '<script src="app.js" defer></script><script src="boot.js" defer></script>')
 (out / 'index.html').write_text(page)
 (out / 'boot.js').write_text("""// turn on the updater. the very first open restarts once so it shows the newest robo right away, not the copy inside the app
 if ('serviceWorker' in navigator) {
@@ -48,6 +49,7 @@ self.addEventListener('fetch', e => {{
 """)
 man = json.loads((out / 'manifest.webmanifest').read_text())
 man['b2g_features']['version'] = VERSION
+man['b2g_features'].pop('dependencies', None)
 (out / 'manifest.webmanifest').write_text(json.dumps(man, indent=2))
 with zipfile.ZipFile('robo-kaios-launcher.zip', 'w', zipfile.ZIP_DEFLATED) as z:
     for f in sorted(out.rglob('*')):

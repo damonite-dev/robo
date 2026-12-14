@@ -30,9 +30,6 @@
       "name": "Robo",
       "url": "https://robo.damianthegenius.workers.dev"
     },
-    "dependencies": {
-      "ads-sdk": "1.5.8"
-    },
     "origin": "https://robo.damianthegenius.workers.dev",
     "privacy_policy_url": "https://robo.damianthegenius.workers.dev/privacy"
   },
