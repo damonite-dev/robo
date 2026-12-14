@@ -102,6 +102,7 @@ curl -X POST https://robo.damonite.com/ask -H "Content-Type: audio/wav" -H "X-Ro
 | PS Vita | VitaSDK + vita2d | `vita/` |
 | Windows | native | `windows/` |
 | Android | apk | `android/` |
+| any terminal (Windows, Linux, Cherrystone) | Python, ascii face, type to talk | `cli/` |
 
 made a port? open a pull request with your folder and add it to this table. tell us what it runs on, how to build it, and what the fun button does 👀
 
