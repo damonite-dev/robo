@@ -8,6 +8,7 @@ import json
 import os
 import platform
 import random
+import re
 import sys
 import threading
 import time
@@ -44,7 +45,95 @@ def setup_terminal():
 
 
 ANSI = False
-GREEN = DIM = RESET = ""
+TRUECOLOR = False
+GREEN = DIM = RESET = ""     # GREEN is his face color, whatever it is right now
+
+
+def truecolor_ok():
+    if os.name == "nt":  # windows 10+ consoles and windows terminal do 24-bit
+        return True
+    return os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit")
+
+
+# ---------- his color ----------
+# same 7 as the website, plus a few more people ask for. (hex, closest basic terminal color)
+
+COLORS = {
+    "green":  ("#6dffb0", 92), "blue":   ("#6dd3ff", 96), "pink":   ("#ff8fd1", 95),
+    "orange": ("#ffb15c", 33), "purple": ("#b99bff", 35), "yellow": ("#ffe46d", 93),
+    "white":  ("#e8f0f2", 97), "red":    ("#ff6d6d", 91), "cyan":   ("#6dfff0", 96),
+    "teal":   ("#4fd8c4", 36), "gold":   ("#ffd24a", 93), "lime":   ("#b4ff5c", 92),
+    "mint":   ("#6dffb0", 92), "grey":   ("#b8c4c8", 37), "gray":   ("#b8c4c8", 37),
+}
+
+
+def color_code(name):
+    hexc, basic = COLORS.get(name, COLORS["green"])
+    if TRUECOLOR:
+        r, g, b = int(hexc[1:3], 16), int(hexc[3:5], 16), int(hexc[5:7], 16)
+        return "\x1b[38;2;%d;%d;%dm" % (r, g, b)
+    return "\x1b[%dm" % basic
+
+
+def settings_file():
+    if os.name == "nt":
+        base = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Robo")
+    else:
+        base = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "robo")
+    return os.path.join(base, "cli.txt")
+
+
+def load_color():
+    try:
+        with open(settings_file(), encoding="utf-8") as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k == "color" and v in COLORS:
+                    return v
+    except Exception:
+        pass
+    return "green"
+
+
+def save_color(name):
+    try:
+        path = settings_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("color=%s\n" % name)
+    except Exception:
+        pass
+
+
+def set_color(name):
+    global GREEN
+    if ANSI:
+        GREEN = color_code(name)
+    save_color(name)
+
+
+LOOK_START = re.compile(r"^(?:can you |could you |please |robo,? )*(turn|change|make|switch|go|be|paint)\b")
+
+
+def color_request(s):
+    """'turn blue', 'make your face pink', 'go back to normal' -> (color or None, reply). None if it's not a color ask."""
+    s = s.lower().strip(" ?!.")
+    if not LOOK_START.match(s):
+        return None
+    if re.search(r"\beyes?\b", s) and not re.search(r"\bcolou?r\b", s):
+        return None
+    mentions = re.search(r"\b(you|your|yourself|color|colour|face)\b", s)
+    if re.search(r"\b(default|normal|original|regular|usual)\b", s) or re.search(r"\b(turn|change|go) back\b", s):
+        return ("green", "Back to my usual green.")
+    words = re.findall(r"[a-z]+", s)
+    if not mentions and len(words) > 3:  # "make me a red velvet cake" isn't about him
+        return None
+    for w in reversed(words):
+        if w in COLORS:
+            return (w, random.choice(["Ooh, %s. I like it." % w, "How do I look?", "New look!"]))
+    if mentions:
+        return (None, "Hmm, I don't know that color. Try blue, pink, orange, purple, yellow, white or red.")
+    return None
 
 
 def out(s=""):
@@ -124,17 +213,17 @@ screen = Screen()
 
 def device_name():
     if os.name == "nt":
-        return "a terminal on a Windows PC"
+        return "terminal on a Windows PC"
     try:
         with open("/etc/os-release") as f:
             rel = f.read().lower()
         if "cherrystone" in rel:
-            return "a terminal on Cherrystone, a small Linux for old PCs"
+            return "terminal on Cherrystone, a small Linux for old PCs"
         if "microsoft" in platform.release().lower():
-            return "a terminal on Linux inside Windows"
+            return "terminal on Linux inside Windows"
     except Exception:
         pass
-    return "a terminal on a Linux PC"
+    return "terminal on a Linux PC"
 
 
 def now_text():
@@ -238,6 +327,7 @@ def nap(back_in):
 # ---------- main ----------
 
 HELP = """  type and press enter to talk to robo.
+  say something like "turn blue" to change his color.
   /new   forget the last thing you said (start fresh)
   /quit  leave (ctrl+c works too)
 """
@@ -284,10 +374,11 @@ def blink_once():
 
 
 def main():
-    global ANSI, GREEN, DIM, RESET, DEVICE
+    global ANSI, TRUECOLOR, GREEN, DIM, RESET, DEVICE
     ANSI = setup_terminal()
     if ANSI:
-        GREEN, DIM, RESET = "\x1b[92m", "\x1b[2m", "\x1b[0m"
+        TRUECOLOR = truecolor_ok()
+        GREEN, DIM, RESET = color_code(load_color()), "\x1b[2m", "\x1b[0m"
     DEVICE = device_name()
 
     args = sys.argv[1:]
@@ -323,6 +414,15 @@ def main():
         if cmd in ("/help", "/?"):
             out(HELP + "\n")
             continue
+        look = color_request(text)
+        if look:
+            if look[0]:
+                set_color(look[0])
+                out("\n")
+                screen.show(face("happy", "smile"))
+                screen.done()
+            out("\n  " + GREEN + "robo:" + RESET + " " + look[1] + "\n\n")
+            continue
         if cmd == "/new":
             last = None
             out("  fresh start.\n\n")
@@ -346,7 +446,7 @@ def main():
             screen.done()
 
 
-DEVICE = "a terminal"
+DEVICE = "terminal"
 
 if __name__ == "__main__":
     sys.exit(main())
