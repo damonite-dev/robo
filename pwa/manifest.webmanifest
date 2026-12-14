@@ -4,7 +4,7 @@
   "id": "robo-cloud",
   "lang": "en-US",
   "description": "Your little robot buddy. Talks, sets timers, plays music, answers questions.",
-  "start_url": "https://robo.damianthegenius.workers.dev/kai/index.html",
+  "start_url": "https://robo.damonite.com/kai/index.html",
   "theme_color": "#05090b",
   "background_color": "#05090b",
   "orientation": "natural",
@@ -13,12 +13,12 @@
   ],
   "icons": [
     {
-      "src": "https://robo.damianthegenius.workers.dev/kai/icons/robo_56.png",
+      "src": "https://robo.damonite.com/kai/icons/robo_56.png",
       "type": "image/png",
       "sizes": "56x56"
     },
     {
-      "src": "https://robo.damianthegenius.workers.dev/kai/icons/robo_112.png",
+      "src": "https://robo.damonite.com/kai/icons/robo_112.png",
       "type": "image/png",
       "sizes": "112x112"
     }
@@ -28,16 +28,16 @@
     "subtitle": "Your little robot buddy",
     "developer": {
       "name": "Robo",
-      "url": "https://robo.damianthegenius.workers.dev"
+      "url": "https://robo.damonite.com"
     },
-    "origin": "https://robo.damianthegenius.workers.dev",
-    "privacy_policy_url": "https://robo.damianthegenius.workers.dev/privacy"
+    "origin": "https://robo.damonite.com",
+    "privacy_policy_url": "https://robo.damonite.com/privacy"
   },
-  "scope": "https://robo.damianthegenius.workers.dev/kai/",
+  "scope": "https://robo.damonite.com/kai/",
   "display": "standalone",
   "developer": {
     "name": "Robo",
-    "url": "https://robo.damianthegenius.workers.dev"
+    "url": "https://robo.damonite.com"
   },
   "default_locale": "en-US"
 }
