@@ -47,7 +47,7 @@ The full system prompt lives in `robo-dash.html` (search `You are Robo`). The Pl
 - `robo-dash-v*.html`, `worker-src-v*.js`: old backups. Make a new backup before big changes.
 
 ### Deploying
-Push to `main` on GitHub (damonite-dev/robo) and Cloudflare Workers Builds deploys it in about a minute. Addresses: https://robo.damonite.com and https://robo.damianthegenius.workers.dev (same worker).
+Push to `main` on GitHub (damonite-dev/robo) and Cloudflare Workers Builds deploys it in about a minute. The worker is **robo3** (https://robo3.damianthegenius.workers.dev), on https://robo.damonite.com. The old worker "robo" (robo.damianthegenius.workers.dev) got blocked by Cloudflare on dec 14 2026 for serving the KaiAds SDK: never put that SDK (or other obfuscated third-party js) in the worker. It only goes in the KaiStore zip.
 
 ### Worker routes
 - Pages: `/` (Robo), `/about` (landing), `/privacy`, `/voices`, `/kai/*` (KaiOS app), `/kai/robo-kaios.zip`, `/pics/*`.

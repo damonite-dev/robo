@@ -2,8 +2,8 @@
 
 a little robot buddy with a face. talks, listens, tells jokes, flips coins.
 
-- **website:** https://robo.damianthegenius.workers.dev
-- **kaios app:** https://robo.damianthegenius.workers.dev/kai/
+- **website:** https://robo.damonite.com
+- **kaios app:** https://robo.damonite.com/kai/
 
 ## how it's put together
 
