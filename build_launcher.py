@@ -3,7 +3,7 @@
 # but files the app's own service worker hands back count as the app's own, so updates still come from github.
 import json, shutil, subprocess, sys, zipfile
 from pathlib import Path
-CLOUD = 'https://robo.damianthegenius.workers.dev'
+CLOUD = 'https://robo.damonite.com'   # was robo.damianthegenius.workers.dev until the robo worker got blocked (dec 14 2026)
 VERSION = '3.0.1'
 subprocess.run([sys.executable, 'build_kaios.py', CLOUD], check=True, capture_output=True)
 out = Path('launcher-build'); shutil.rmtree(out, ignore_errors=True); shutil.copytree('kaios', out)
