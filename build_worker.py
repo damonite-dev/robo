@@ -27,6 +27,7 @@ man['start_url'] = '/kai/index.html'; man['scope'] = '/kai/'; man['display'] = '
 man['id'] = 'robo-cloud'                          # different from the zip app's "robo" so they never clash
 man['b2g_features'].pop('permissions', None)      # pwa apps get their permissions without declaring them (mic asks normally)
 man['b2g_features']['version'] = '1.1.0'
+man['b2g_features'].pop('dependencies', None)   # no ads in the cloud app (see below)
 man['b2g_features']['developer'] = {'name': 'Robo', 'url': CLOUD}
 man['developer'] = {'name': 'Robo', 'url': CLOUD}   # the portal's checker looks for it up here too (crashed without it)
 man['default_locale'] = 'en-US'
@@ -48,8 +49,9 @@ self.addEventListener('fetch', e => {
 });
 """),
          '/kai/start.js': ('text/javascript; charset=utf-8', "if ('serviceWorker' in navigator) navigator.serviceWorker.register('/kai/sw.js', { scope: '/kai/' }).catch(() => {});\n")}
-if (kai / 'kaiads.v5.min.js').exists():   # kaiads sdk loader (kaistore needs ads), when build_kaios bundled it
-    files['/kai/kaiads.v5.min.js'] = ('text/javascript; charset=utf-8', (kai / 'kaiads.v5.min.js').read_text())
+# never put the kaiads sdk in the worker: it's obfuscated js and cloudflare blocked the whole robo worker for it (dec 14 2026).
+# only the store zip (robo-kaios-cloud.zip) carries it, so the cloud /kai/ app runs without ads
+files['/kai/index.html'] = (files['/kai/index.html'][0], files['/kai/index.html'][1].replace('<script src="kaiads.v5.min.js" defer></script>', ''))
 files['/kai/index.html'] = (files['/kai/index.html'][0], files['/kai/index.html'][1].replace('<script src="app.js" defer></script>', '<script src="app.js" defer></script><script src="start.js" defer></script>'))
 pics = {f'/kai/icons/robo_{n}.png': base64.b64encode((kai / 'icons' / f'robo_{n}.png').read_bytes()).decode() for n in (56, 112)}
 for shot in ('kaistore-badge', 'playdate-badge'):   # for the landing page
@@ -57,6 +59,7 @@ for shot in ('kaistore-badge', 'playdate-badge'):   # for the landing page
 subprocess.run([sys.executable, 'build_kaios.py'], check=True, capture_output=True)   # put the normal (ally) zip back
 filed = json.loads(json.dumps(man)); filed['start_url'] = CLOUD + filed['start_url']; filed['scope'] = CLOUD + filed['scope']
 for i in filed['icons']: i['src'] = CLOUD + i['src']
+filed['b2g_features'].pop('dependencies', None)   # no ads in the cloud app
 Path('pwa').mkdir(exist_ok=True); Path('pwa/manifest.webmanifest').write_text(json.dumps(filed, indent=2))
 # the landing page (/about) + the self-updating kaios zip people can sideload
 subprocess.run([sys.executable, 'build_launcher.py'], check=True, capture_output=True)
