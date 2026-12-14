@@ -48,6 +48,8 @@ self.addEventListener('fetch', e => {
 });
 """),
          '/kai/start.js': ('text/javascript; charset=utf-8', "if ('serviceWorker' in navigator) navigator.serviceWorker.register('/kai/sw.js', { scope: '/kai/' }).catch(() => {});\n")}
+if (kai / 'kaiads.v5.min.js').exists():   # kaiads sdk loader (kaistore needs ads), when build_kaios bundled it
+    files['/kai/kaiads.v5.min.js'] = ('text/javascript; charset=utf-8', (kai / 'kaiads.v5.min.js').read_text())
 files['/kai/index.html'] = (files['/kai/index.html'][0], files['/kai/index.html'][1].replace('<script src="app.js" defer></script>', '<script src="app.js" defer></script><script src="start.js" defer></script>'))
 pics = {f'/kai/icons/robo_{n}.png': base64.b64encode((kai / 'icons' / f'robo_{n}.png').read_bytes()).decode() for n in (56, 112)}
 for shot in ('kaistore-badge', 'playdate-badge'):   # for the landing page
