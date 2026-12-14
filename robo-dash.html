@@ -158,6 +158,8 @@
   body.kai #settings .row button::before { font-size: 8px; top: 3px; right: 4px; }
   body.kai #settings .row button i { font-size: 9px; letter-spacing: .06em; }
   body.kai #status { font-size: 11px; }
+  #adbox small { display: block; font-size: 9px; letter-spacing: .12em; opacity: .5; margin-bottom: 2px; }
+  #kaiad { min-height: 36px; } body.kai #kaiad:focus, body.kai #kaiad [tabindex]:focus { outline: 3px solid var(--robo); outline-offset: -3px; }
   body.kai #answer { top: 4px; width: 96%; max-width: 96%; max-height: 52vh; padding: 6px 8px; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; }
   body.kai #answer.long { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px); mask-image: linear-gradient(to bottom, transparent 0, #000 18px); }
   body.kai #answer small { font-size: 10px; margin-bottom: 3px; }
@@ -203,6 +205,7 @@
       <form id="brain"><input id="host" placeholder="AI computer IP" aria-label="AI computer IP address"><input id="pass" placeholder="robo key" aria-label="Robo key" hidden><button>save</button></form>
       <div class="row"><button id="heyrobo" type="button" hidden>hey robo: off</button><button id="voicepick" type="button" hidden></button><button id="tapmode" type="button">tap to talk: on</button><button id="color" type="button"></button><button id="style" type="button"></button><button id="clean" type="button"></button><button id="nightdim" type="button">night dim: on</button><button id="full" type="button"><span>full screen</span><i>go</i></button></div>
       <div id="status"></div>
+      <div id="adbox" hidden><small>sponsored</small><div id="kaiad"></div></div>
     </div>
     <div id="handle"></div>
   </div>
@@ -531,6 +534,9 @@ function hint(text) {
 }
 // opened from robo-server.py? then the pc does the listening and talks to ollama
 const KAI = false;   // true in the kaios app build
+// kaios only: one kaiads banner at the bottom of the config panel (kaistore needs ads). publisher id from publishers.kaiads.com, empty = no ad.
+// test: 1 shows test ads, set it to 0 before sending the app to the kaistore. the website and every other port stay ad-free
+const KAIADS = { publisher: '3abfe8e1-7975-4b3f-b3ed-c29e8f1d1fc5', test: 0 };
 // ?face: just his face, nothing else (for the landing page). no talking, no mic, no menus, no sounds
 const FACE_ONLY = /[?&]face\b/.test(location.search);
 if (FACE_ONLY) document.documentElement.classList.add('faceonly');
@@ -2375,7 +2381,7 @@ setClean(clean);
 if (KAI) {
   document.body.classList.add('kai'); $('soft').hidden = false; $('pass').hidden = false; $('pass').value = roboKey;
   $('host').placeholder = 'pc ip or https address';
-  const focusables = () => [...$('curtain').querySelectorAll('input, button')].filter(el => el.offsetParent && !el.closest('[hidden]'));
+  const focusables = () => [...$('curtain').querySelectorAll('input, button, #kaiad[tabindex], #kaiad [tabindex]')].filter(el => el.offsetParent && !el.closest('[hidden]'));
   const go = el => { if (!el) return; el.focus(); el.scrollIntoView({ block: 'nearest' }); };
   addEventListener('keydown', e => {
     if (e.defaultPrevented) return;
@@ -2400,7 +2406,7 @@ if (KAI) {
         let next;
         if (t >= 0) {
           const k = t + (down ? 2 : -2);
-          next = down ? tiles[Math.min(k, tiles.length - 1)] : (tiles[k] || list[list.indexOf(tiles[0]) - 1] || tiles[0]);
+          next = down ? (tiles[k] || list[list.indexOf(tiles[tiles.length - 1]) + 1] || tiles[Math.min(k, tiles.length - 1)]) : (tiles[k] || list[list.indexOf(tiles[0]) - 1] || tiles[0]);   // below the last row: the ad, if there is one
         } else next = list[i + (down ? 1 : -1)];
         go(next || document.activeElement);   // at the very top or bottom: stay put (back closes)
         break;
@@ -2420,6 +2426,8 @@ if (KAI) {
     }
     e.preventDefault();
   }, true);   // catch keys before a text box can swallow them
+  // the ad lives in an iframe: if focus ever falls inside it, our keys would stop working, so pull it back to the ad's box
+  addEventListener('blur', () => setTimeout(() => { const f = document.activeElement; if (f && f.tagName === 'IFRAME' && $('kaiad').contains(f)) ($('kaiad').querySelector('[tabindex]') || $('kaiad')).focus(); }, 0));   // the sdk puts its own focusable box inside ours
   $('curtain').addEventListener('focusin', e => { if (e.target.tagName === 'INPUT') { $('soft').firstChild.textContent = 'done'; $('hint').hidden = true; } });   // the softkey says "done", no popup covering the box
   $('curtain').addEventListener('focusout', e => { if (e.target.tagName === 'INPUT') $('soft').firstChild.textContent = 'menu'; });
 }
@@ -2495,7 +2503,28 @@ onSend('form', async e => {
 });
 function showSettings(on) {
   $('settings').hidden = !on; curtain.classList.toggle('setting', on); $('answer').hidden = true;
+  if (on) kaiAd();
   fit();
+}
+// kaios: ask kaiads for one banner the first time the config panel opens. one per run, never refreshed (kaiads: one display per container).
+// if anything goes wrong (no sdk, no id, no ad today) the box just stays hidden
+let kaiAdAsked = false;
+function kaiAd() {
+  if (!KAI || kaiAdAsked || !KAIADS.publisher || typeof getKaiAd !== 'function') return;
+  kaiAdAsked = true;
+  const box = $('kaiad');
+  try {
+    getKaiAd({
+      publisher: KAIADS.publisher, app: 'robo', slot: 'config', test: KAIADS.test,
+      container: box, w: Math.min(240, box.clientWidth || 228), h: 60, timeout: 10000,
+      onerror: err => console.log('kaiads:', err),
+      onready: ad => {
+        $('adbox').hidden = false;
+        ad.call('display', { tabindex: 0, navClass: 'kaiad', display: 'block' });
+        fit();
+      }
+    });
+  } catch (e) { console.log('kaiads:', e); }
 }
 $('change').onclick = () => showSettings($('settings').hidden);
 
