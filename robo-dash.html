@@ -1113,13 +1113,14 @@ function loadLetters() {
   })();
   return lettersLoading;
 }
+let BABBLE_PITCH = .68;   // < 1 = deeper (the letter sounds are kinda high, he sounded like a kid)
 function babbleLetters(text) {   // "mumble": one sound per syllable (a tiny bit of the consonant, then the vowel), slower and softer than animal crossing
   const ac = sound(), out = ac.createGain(), lp = ac.createBiquadFilter();
   out.gain.value = .9; lp.type = 'lowpass'; lp.frequency.value = 3000; lp.connect(out); out.connect(voiceBus()); voiceOut = out;
   const toPerf = performance.now() - ac.currentTime * 1000, words = (text.match(/[a-z0-9']+[.,!?]*/gi) || []).slice(0, 40);
   let at = ac.currentTime + .05;
   babbleSyl = [];
-  const lift = /!/.test(text) ? 1.06 : 1;
+  const lift = (/!/.test(text) ? 1.06 : 1) * BABBLE_PITCH;
   words.forEach((word, w) => {
     const clean = word.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/\d+/g, 'oh');
     const syl = (clean.match(/[^aeiouy]*[aeiouy]+/g) || [clean || 'u']).slice(0, 4), asking = /\?/.test(word);
