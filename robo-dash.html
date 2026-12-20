@@ -524,7 +524,7 @@ function frame(t) {
   });
   $('bang').setAttribute('opacity', t - wokeAt < 900 ? 1 : 0);
   $('huh').setAttribute('opacity', name === 'confused' ? 1 : 0);
-  if (!$('talk').hidden) { const w = listening ? 'listening' : talking ? 'stop' : 'talk'; if ($('talk').textContent !== w) { $('talk').textContent = w; $('talk').classList.toggle('on', listening); } }
+  if (!$('talk').hidden) { const w = listening ? 'listening' : thinking ? 'thinking' : talking ? 'stop' : 'talk'; if ($('talk').textContent !== w) { $('talk').textContent = w; $('talk').classList.toggle('on', listening); } }
   $('huh').setAttribute('y', 60 + Math.sin(t / 300) * 4);
   $('ear').hidden = !(listening || t < armedUntil);
   drawCaption();
@@ -703,10 +703,12 @@ function startListening(tap) {
   hush(); talking = false;
   if (ears && ears.google) ears.pause();   // only one google mic at a time
   const r = new SR();
-  let heard = '', broken = false;
+  let heard = '', broken = false, oops = '';
+  const startedAt = performance.now();
   r.lang = 'en-US'; r.continuous = !tap; r.interimResults = true;   // tap: stops by itself when you go quiet
   r.onresult = e => heard = [...e.results].map(x => x[0].transcript).join(' ').trim();
   r.onerror = e => {
+    oops = e.error;
     if (served && GOOGLE_BROKEN.includes(e.error)) { broken = true; noGoogle(e.error); return; }
     if (e.error !== 'aborted' && e.error !== 'no-speech') hint(e.error === 'not-allowed' ? 'allow the microphone, then hold again.' : "couldn't hear you (" + e.error + ')');
   };
@@ -714,6 +716,8 @@ function startListening(tap) {
     recognizer = null; listening = false;
     if (ears && ears.google) ears.resume();
     if (broken) return hint('switched to the pc ears. try again.');
+    // android sometimes ends google's listening instantly (mic busy, focus stuff). then just record it ourselves, and keep doing that on this visit
+    if (!heard && PHONE && served && tap && !r.stoppedByUs && (!oops || oops === 'no-speech' || oops === 'audio-capture') && performance.now() - startedAt < 2500) { noGoogle('ended right away', false); return startListening(true); }
     if (!heard) return;
     heardLog(heard);
     showSettings(false); slide(0); askAI(heard);
@@ -727,10 +731,10 @@ function startListening(tap) {
 }
 function stopListening() {
   clearTimeout(holdTimer);
-  if (recognizer) { listening = false; recognizer.stop(); }
+  if (recognizer) { listening = false; recognizer.stoppedByUs = true; recognizer.stop(); }
 }
 addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
-addEventListener('blur', stopListening);
+addEventListener('blur', () => { if (!PHONE) stopListening(); });   // phones blur when the mic starts, that shouldn't stop it
 function lookToward(e) { pointer = { x: (e.clientX / innerWidth - .5) * 70, y: (e.clientY / innerHeight - .5) * 40 }; }
 // move the mouse (or lift your finger) and he stares at it for a bit, then goes back to looking around
 let follow = null, followUntil = 0;
@@ -1156,7 +1160,7 @@ if (EMBED) document.body.appendChild($('ask'));
 // phones get a talk button: tap it to talk, tap again to stop. he stops by himself when you go quiet
 if (!FACE_ONLY && !KAI && !EMBED && matchMedia('(pointer: coarse)').matches) {
   $('talk').hidden = false; document.body.classList.add('hastalk');
-  $('talk').addEventListener('click', () => { if (listening) stopListening(); else if (talking) quiet(); else startListening(true); });
+  $('talk').addEventListener('click', () => { if (listening) stopListening(); else if (thinking) return; else if (talking) quiet(); else startListening(true); });
 }   // embedded: the type box sits under his face, no curtain to pull
 let answerUntil = 0;
 let asked = '';   // what he thinks you said, shown above his answer
