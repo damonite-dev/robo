@@ -31,6 +31,8 @@ The full system prompt lives in `robo-dash.html` (search `You are Robo`). The Pl
 - `worker-src.js`: the Cloudflare Worker source (his brain, ears, voice, pages).
 - `build_worker.py`: builds `robo-worker.js` from `worker-src.js` + `robo-dash.html` + `landing.html` + KaiOS files. **Always run it after editing those, and commit `robo-worker.js` too.** Then `node --check robo-worker.js`.
 - `landing.html`: landing page, served at `/about`.
+- `faces.html`: test page at `/faces`, a grid of every face (`/?face&mood=NAME` in iframes). Add new faces to its list.
+- Faces (web): the `looks` table in robo-dash.html. `moodOf(text, question)` picks a face from his answer by word-spotting (free, no ai) and holds it the whole time he talks. New in dec 2026: laughing (bounces), confused ("?"), smug, determined, grateful. Idle moods are livelier; bored only after 2+ min alone. Other ports still have the older, smaller set.
 - `basic/` + `basic()` in worker-src: Robo Basic at `/basic` (`/lite` redirects there). Plain HTML 3.2: no JS, no CSS, no cookies, for ancient browsers/consoles/e-readers. Form POST -> answer page; last q/a ride in hidden fields; voice via `<audio autoplay>` with a `/basic/voice.mp3?t=` link inside as the fallback (checkbox turns it off). Faces are animated GIFs in `basic/*.gif`, made by `python basic/faces.py` from `windows/Face.cs`.
 - `build_kaios.py` / `build_launcher.py`: KaiOS app builds. KaiOS needs all JS in `app.js` (strict CSP, no inline scripts). The launcher app's service worker grabs the newest Robo from the cloud (`/kai/`), so KaiOS updates itself.
 - `playdate/`: Robo for Playdate (Lua). Hold A to talk, crank slow = happy, crank fast = dizzy, B = stop talking.

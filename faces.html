@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Robo expressions</title>
+<style>
+  body{margin:0;background:#05090b;color:#6dffb0;font-family:system-ui,sans-serif;padding:14px;}
+  h1{font-size:18px;font-weight:600;margin:4px 8px 14px;}
+  .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;}
+  .cell{background:#0a1012;border:1px solid #152a22;border-radius:12px;overflow:hidden;}
+  .cell{border:1px solid #152a22;}
+  .cap{font-family:ui-monospace,monospace;font-size:13px;text-align:center;padding:6px 0 8px;color:#9fe9c6;}
+  iframe{width:100%;height:150px;border:0;display:block;background:#05090b;}
+  @media(max-width:700px){.grid{grid-template-columns:repeat(3,1fr);}}
+</style></head><body>
+<h1>robo's faces</h1>
+<div class="grid" id="g"></div>
+<script>
+  const MOODS = ["neutral","happy","joy","excited","love","wink","curious","surprised","shocked",
+    "suspicious","thinking","bored","meh","sigh","yawn","sleepy","asleep","shy","sad","angry","dizzy","ouch","listening","laughing","confused","smug","determined","grateful"];
+  const g = document.getElementById("g");
+  const BASE = location.pathname.endsWith(".html") ? "robo-dash.html" : "/";   // local file or the live worker
+  for(const m of MOODS){
+    const c=document.createElement("div"); c.className="cell";
+    c.innerHTML='<iframe loading="lazy" src="'+BASE+'?face&mood='+m+'"></iframe><div class="cap">'+m+'</div>';
+    g.appendChild(c);
+  }
+</script>
+</body></html>
