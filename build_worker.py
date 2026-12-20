@@ -16,6 +16,7 @@ src = src.replace('__ICONS__', json.dumps(icons))
 # robo basic's faces (made by basic/faces.py, small enough to keep in git)
 basicpics = {f.stem: base64.b64encode(f.read_bytes()).decode() for f in sorted(Path('basic').glob('*.gif'))}
 assert src.count('__BASICPICS__') == 1; src = src.replace('__BASICPICS__', json.dumps(basicpics))
+assert src.count('__BABBLE__') == 1; src = src.replace('__BABBLE__', base64.b64encode(Path('babble/animalese.wav').read_bytes()).decode())   # babble voice letters (MIT, animalese.js)
 
 # the kaios app, served from the worker (/kai/), so updating the worker updates the kaios app. no more zip uploads
 CLOUD = 'https://robo.damonite.com'   # was robo.damianthegenius.workers.dev until the robo worker got blocked (dec 14 2026)
