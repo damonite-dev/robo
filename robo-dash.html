@@ -1763,6 +1763,17 @@ setInterval(() => {
 }, 250);
 addEventListener('pointerdown', e => { if (ringing && !e.target.closest('#snooze')) { e.stopPropagation(); quiet(); } }, true);
 
+const ZONES = { 'new york': 'America/New_York', nyc: 'America/New_York', 'new york city': 'America/New_York', boston: 'America/New_York', miami: 'America/New_York', atlanta: 'America/New_York', toronto: 'America/Toronto', chicago: 'America/Chicago', dallas: 'America/Chicago', houston: 'America/Chicago', texas: 'America/Chicago', denver: 'America/Denver', phoenix: 'America/Phoenix', arizona: 'America/Phoenix', 'los angeles': 'America/Los_Angeles', la: 'America/Los_Angeles', california: 'America/Los_Angeles', 'san francisco': 'America/Los_Angeles', seattle: 'America/Los_Angeles', vancouver: 'America/Vancouver', 'las vegas': 'America/Los_Angeles', hawaii: 'Pacific/Honolulu', honolulu: 'Pacific/Honolulu', alaska: 'America/Anchorage', 'mexico city': 'America/Mexico_City', mexico: 'America/Mexico_City', 'sao paulo': 'America/Sao_Paulo', brazil: 'America/Sao_Paulo', 'buenos aires': 'America/Argentina/Buenos_Aires', london: 'Europe/London', england: 'Europe/London', uk: 'Europe/London', ireland: 'Europe/Dublin', dublin: 'Europe/Dublin', paris: 'Europe/Paris', france: 'Europe/Paris', berlin: 'Europe/Berlin', germany: 'Europe/Berlin', madrid: 'Europe/Madrid', spain: 'Europe/Madrid', rome: 'Europe/Rome', italy: 'Europe/Rome', amsterdam: 'Europe/Amsterdam', stockholm: 'Europe/Stockholm', moscow: 'Europe/Moscow', russia: 'Europe/Moscow', istanbul: 'Europe/Istanbul', turkey: 'Europe/Istanbul', cairo: 'Africa/Cairo', egypt: 'Africa/Cairo', lagos: 'Africa/Lagos', nigeria: 'Africa/Lagos', johannesburg: 'Africa/Johannesburg', 'south africa': 'Africa/Johannesburg', dubai: 'Asia/Dubai', india: 'Asia/Kolkata', mumbai: 'Asia/Kolkata', delhi: 'Asia/Kolkata', 'new delhi': 'Asia/Kolkata', bangkok: 'Asia/Bangkok', thailand: 'Asia/Bangkok', singapore: 'Asia/Singapore', 'hong kong': 'Asia/Hong_Kong', china: 'Asia/Shanghai', beijing: 'Asia/Shanghai', shanghai: 'Asia/Shanghai', taiwan: 'Asia/Taipei', manila: 'Asia/Manila', philippines: 'Asia/Manila', seoul: 'Asia/Seoul', korea: 'Asia/Seoul', 'south korea': 'Asia/Seoul', tokyo: 'Asia/Tokyo', japan: 'Asia/Tokyo', sydney: 'Australia/Sydney', australia: 'Australia/Sydney', melbourne: 'Australia/Melbourne', perth: 'Australia/Perth', 'new zealand': 'Pacific/Auckland', auckland: 'Pacific/Auckland' };
+// sunrise / sunset from the same free weather service (no ai)
+async function sunTimes(s) {
+  if (!place) return reply('Set your city in config first.', 'curious');
+  try {
+    const d = (await getJSON('https://api.open-meteo.com/v1/forecast?latitude=' + place.lat + '&longitude=' + place.lon + '&daily=sunrise,sunset&timezone=auto&forecast_days=2')).daily;
+    const i = /tomorrow/.test(s) ? 1 : 0, rise = /rise|come up/.test(s);
+    const t = new Date(d[rise ? 'sunrise' : 'sunset'][i]).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    return reply((rise ? 'Sunrise' : 'Sunset') + (i ? ' tomorrow' : '') + ' is at ' + t + '.', rise ? 'happy' : 'sleepy');
+  } catch (e) { return reply("I couldn't check that right now.", 'sad'); }
+}
 async function forecast(s) {
   if (!place) return reply('Set your city in config first.', 'curious');
   try {
@@ -1821,9 +1832,12 @@ const UNITS = {
   ft: ['ft|feet|foot', .3048, 'feet'], in: ['in|inch|inches', .0254, 'inches'], cm: ['cm|centimeters?|centimetres?', .01, 'centimeters'],
   kg: ['kg|kilos?|kilograms?', 1000, 'kilograms'], lb: ['lbs?|pounds?', 453.592, 'pounds'], g: ['g|grams?', 1, 'grams'], oz: ['oz|ounces?', 28.3495, 'ounces'],
   l: ['l|liters?|litres?', 1, 'liters'], gal: ['gal|gallons?', 3.78541, 'gallons'], ml: ['ml|milliliters?|millilitres?', .001, 'milliliters'], cup: ['cups?', .236588, 'cups'],
+  floz: ['fl ?oz|fluid ounces?', .0295735, 'fluid ounces'], tbsp: ['tbsp|tablespoons?', .0147868, 'tablespoons'], tsp: ['tsp|teaspoons?', .00492892, 'teaspoons'],
+  pt: ['pints?', .473176, 'pints'], qt: ['quarts?', .946353, 'quarts'], yd: ['yards?|yds?', .9144, 'yards'], mm: ['mm|millimeters?|millimetres?', .001, 'millimeters'],
+  sec: ['seconds?|secs?', 1, 'seconds'], min: ['minutes?|mins?', 60, 'minutes'], hr: ['hours?|hrs?', 3600, 'hours'], day: ['days?', 86400, 'days'], wk: ['weeks?', 604800, 'weeks'], yr: ['years?', 31557600, 'years'],
   f: ['f|fahrenheit|degrees fahrenheit', 0, 'Fahrenheit'], c: ['c|celsius|centigrade|degrees celsius', 0, 'Celsius']
 };
-const KINDS = [['km', 'mi', 'm', 'ft', 'in', 'cm'], ['kg', 'lb', 'g', 'oz'], ['l', 'gal', 'ml', 'cup'], ['f', 'c']];
+const KINDS = [['km', 'mi', 'm', 'ft', 'in', 'cm', 'yd', 'mm'], ['kg', 'lb', 'g', 'oz'], ['l', 'gal', 'ml', 'cup', 'floz', 'tbsp', 'tsp', 'pt', 'qt'], ['sec', 'min', 'hr', 'day', 'wk', 'yr'], ['f', 'c']];
 function convert(n) {
   const unit = '(' + Object.values(UNITS).map(u => u[0]).join('|') + ')';
   const m = n.match(new RegExp('(?:convert |what(?:\'s| is) |how many ' + unit + ' (?:is|are|in) )?(-?\\d+(?:\\.\\d+)?) ?(?:degrees )?' + unit + ' (?:in|to|into|in to) ' + unit + '$'));
@@ -1831,10 +1845,12 @@ function convert(n) {
   if (ask) return convert(ask[2] + ' ' + ask[3] + ' to ' + ask[1]);
   if (!m) return null;
   const [, , num, a, b] = m, key = w => Object.keys(UNITS).find(k => new RegExp('^(' + UNITS[k][0] + ')$').test(w));
-  const from = key(a), to = key(b), x = +num;
+  let from = key(a), to = key(b); const x = +num;
+  const wet = ['l', 'gal', 'ml', 'cup', 'floz', 'tbsp', 'tsp', 'pt', 'qt'];   // "ounces in a cup" means fluid ounces
+  if (from === 'oz' && wet.includes(to)) from = 'floz'; if (to === 'oz' && wet.includes(from)) to = 'floz';
   if (!from || !to || !KINDS.some(k => k.includes(from) && k.includes(to))) return null;
   const out = from === 'f' ? (to === 'c' ? (x - 32) * 5 / 9 : x) : from === 'c' ? (to === 'f' ? x * 9 / 5 + 32 : x) : x * UNITS[from][1] / UNITS[to][1];
-  const nice = v => +v.toFixed(Math.abs(v) < 10 ? 2 : 1);
+  const nice = v => Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en-US') : +v.toFixed(Math.abs(v) < 10 ? 2 : 1);
   const name = (k, v) => v !== 1 || k === 'f' || k === 'c' ? UNITS[k][2] : UNITS[k][2].replace(/feet$/, 'foot').replace(/inches$/, 'inch').replace(/s$/, '');
   return reply(nice(x) + ' ' + name(from, nice(x)) + ' is about ' + nice(out) + ' ' + name(to, nice(out)) + '.', 'happy');
 }
@@ -1871,6 +1887,9 @@ const CHAT = [
   [/^why\b.{0,30}\b(?:you|your name)\b.{0,25}\brob\w*$/, ["It's short for robot. Easy to say.", "I started out as Robo Dash, a dashboard with a face, and the name stuck.", "You can call me something else if you want. Robo just stuck."], 'joy'],
   [/^(who|how) (made|built|created|programmed) you$|^who('s| is) your (creator|maker)$/, ["damonite made me.", "A person called damonite made me."], 'happy'],
   [/^(who|what)( is|'s) damonite$/, ["The person who made me. They make stuff for old computers, flip phones and the web.", "That's who made me. One person, not a company."], 'happy'],
+  [/^count (to|up to) (ten|10)$/, ["One, two, three, four, five, six, seven, eight, nine, ten."], 'excited'],
+  [/^say (hi|hello|hey)( to [a-z ]+)?$/, ["Hi!", "Hey there!", "Hello!"], 'joy'],
+  [/^what('s| is) pi$/, ["Pi is about 3.14159. It just keeps going forever."], 'curious'],
   [/^(ok|okay|cool|alright|all right|got it|bet|nice one|sounds good|word|k)$/, ["Cool.", "Yep.", "Got it.", "Alright."], 'happy'],
   [/^(how was your day|how's your day( going)?|how has your day been)$/, ["Pretty chill. Mostly blinking. How was yours?", "Good! Quiet day. What about you?"], 'happy'],
   [/^(what's new|anything new|what's going on)$/, ["Not much over here. What's new with you?", "Same old, just hanging out. You?"], 'curious'],
@@ -1905,7 +1924,7 @@ function command(said) {
   let s = said.toLowerCase().replace(/\ba\.m\.?/g, 'am').replace(/\bp\.m\.?/g, 'pm').replace(/[’]/g, "'")
     .replace(/(\d),(?=\d{3})/g, '$1').replace(/[?!,]+/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^(?:(?:hey|hi|ok|okay) )?(?:robo )?(?:(?:can|could|will) you )?(?:please )?/, '').replace(/ please$/, '');
-  s = s.replace(/^(?:(?:uh+|um+|so|well|yeah|yes|yep|yup|ok|okay|alright|and|but|also|hey|now|oh|please|can you|could you|will you) )+/, '').replace(/ (?:please|now|real quick|rn)$/, '').replace(/ (?:robo|robot|buddy|bro|dude)$/, '');   // "what time is it robo"
+  s = s.replace(/^(?:(?:uh+|um+|so|well|yeah|yes|yep|yup|ok|okay|alright|and|but|also|hey|now|oh|please|can you|could you|will you) )+/, '').replace(/ (?:please|now|real quick|rn)$/, '').replace(/ (?:robo|buddy|bro|dude)$/, '');   // "what time is it robo"
   if (!s) return null;
   if (game) { const g = play(s, digits(s)); if (g) return g; game = null; }
   const started = startGame(s);
@@ -1984,7 +2003,7 @@ function command(said) {
   if (/^(reset|change back|go back to normal|default) (your )?(look|face|color|colour)$|^(reset|normal) look$/.test(s)) { setLook('green', 'classic'); return done('Back to the classic me.', 'happy'); }
   // random fun stuff
   if (/\b(magic )?8[ -]?ball\b|^(should i|will i|am i going to|is it going to be)\b.*\b(magic|fate|universe)\b|^shake the (magic )?8 ?ball$|^magic eight ball\b/.test(s)) return done('Shaking... ' + freshOne(EIGHT), 'suspicious');
-  if (/^(compliment me|say something nice|hype me up|make me feel good|tell me something nice)$/.test(s)) return done(withName(freshOne(["You've got good taste. You built me, after all.", "You're way more creative than you give yourself credit for.", "Honestly, you're pretty fun to hang out with.", "You figure stuff out fast. That's a real skill.", "Your ideas are cool. Keep making stuff.", "You make this desk a better place."])), 'love');
+  if (/^(compliment me|give me a compliment|say something nice|hype me up|make me feel good|tell me something nice)$/.test(s)) return done(withName(freshOne(["You've got good taste. You built me, after all.", "You're way more creative than you give yourself credit for.", "Honestly, you're pretty fun to hang out with.", "You figure stuff out fast. That's a real skill.", "Your ideas are cool. Keep making stuff.", "You make this desk a better place."])), 'love');
   if (/^(tell me |say |give me )?(a )?tongue twister$/.test(s)) return done(freshOne(["She sells seashells by the seashore.", "Peter Piper picked a peck of pickled peppers.", "Red lorry, yellow lorry, red lorry, yellow lorry.", "Unique New York, unique New York.", "Six slippery snails slid slowly seaward.", "Toy boat, toy boat, toy boat."]) + ' Now you try, fast!', 'joy');
   if (/^(do a )?barrel roll$|^spin( around)?$|^do a (flip|spin|backflip)$/.test(s)) { const f = $('face'); f.classList.remove('roll'); void f.getBoundingClientRect(); f.classList.add('roll'); setTimeout(() => f.classList.remove('roll'), 1300); return done(freshOne(['Wheee!', 'Whoa, dizzy.', 'Nailed it.']), 'dizzy'); }
   if (/^(flip upside down|upside down|turn upside down|flip back|turn right side up|right side up)$/.test(s)) { const up = $('face').classList.toggle('flipped'); return done(up ? 'Everything looks weird from here.' : 'Ahh, much better.', up ? 'surprised' : 'happy'); }
@@ -2083,6 +2102,34 @@ function command(said) {
   const now = new Date();
   if (/^(what time is it|what's the time|what is the time|time)( now| right now)?$/.test(s)) return done("It's " + timeText(now) + '.');
   if (/^(what's|what is) (today's date|the date)( today)?$|^what day is (it|today)( today)?$|^what is today$/.test(s)) return done("It's " + now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + '.');
+  if (/^what (year|month) is it( now| right now)?$|^what's the (year|month)$/.test(s)) return done("It's " + (/year/.test(s) ? now.getFullYear() : now.toLocaleDateString('en-US', { month: 'long' })) + '.');
+  if (/^(what('s| is) (the date|the day) tomorrow|what('s| is) tomorrow('s date)?|what day is tomorrow|tomorrow is what day)$/.test(s)) { const t = new Date(now.getTime() + 86400000); return done('Tomorrow is ' + t.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + '.'); }
+  if (/^(is (it|today) a (weekday|weekend|school day)|is (it|today) the weekend)$/.test(s)) { const we = now.getDay() === 0 || now.getDay() === 6; return done(we ? "Nope, it's the weekend." : "Yep, it's a weekday.", we ? 'joy' : 'happy'); }
+  if ((m = s.match(/^what(?:'s| is) the time in (.+)$|^what time is it (?:in|over in) (.+)$/))) {
+    const zone = ZONES[(m[1] || m[2]).replace(/^the /, '').replace(/ right now$/, '')];
+    if (zone) return done("It's " + now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone }) + ' in ' + (m[1] || m[2]).replace(/\b\w/g, c => c.toUpperCase()) + '.');
+  }
+  if (/\bmoon\b/.test(s) && /\b(phase|tonight|look like|full|new|what kind)\b/.test(s)) {
+    const age = ((now - Date.UTC(2000, 0, 6, 18, 14)) / 86400000 % 29.530589 + 29.530589) % 29.530589;
+    const names = ['a new moon', 'a waxing crescent', 'a first quarter moon', 'a waxing gibbous', 'a full moon', 'a waning gibbous', 'a last quarter moon', 'a waning crescent'];
+    const p = names[Math.floor((age / 29.530589) * 8 + .5) % 8], toFull = Math.round((14.77 - age + 29.53) % 29.53);
+    return done("It's " + p + ' tonight.' + (p !== 'a full moon' && toFull ? ' Full moon in ' + plural(toFull, 'day') + '.' : ''), 'curious');
+  }
+  if (/\b(sunset|sunrise|sun (set|rise|go down|come up)|sundown|dark outside)\b/.test(s) && /^(when|what time|what's|what is|is it)/.test(s)) return sunTimes(s);
+  if ((m = s.match(/(?:days|weeks|long) (?:until|till|til|to|before) (?:it's |its )?(summer|winter|spring|fall|autumn|valentine'?s(?: day)?|thanksgiving|easter|st patrick'?s(?: day)?|saint patrick'?s(?: day)?|new year'?s eve|the fourth of july|fourth of july|4th of july|july 4th|independence day)/))) {
+    const y = now.getFullYear(), today = new Date(y, now.getMonth(), now.getDate());
+    const when = yr => { const k = m[1];
+      if (k === 'summer') return new Date(yr, 5, 21); if (k === 'winter') return new Date(yr, 11, 21); if (k === 'spring') return new Date(yr, 2, 20); if (/fall|autumn/.test(k)) return new Date(yr, 8, 22);
+      if (/valentine/.test(k)) return new Date(yr, 1, 14); if (/patrick/.test(k)) return new Date(yr, 2, 17); if (/eve/.test(k)) return new Date(yr, 11, 31); if (/july|independence/.test(k)) return new Date(yr, 6, 4);
+      if (k === 'thanksgiving') { const d = new Date(yr, 10, 1); return new Date(yr, 10, 1 + (4 - d.getDay() + 7) % 7 + 21); }
+      const a = yr % 19, b = Math.floor(yr / 100), c = yr % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), kk = c % 4, l = (32 + 2 * e + 2 * i - h - kk) % 7, mm = Math.floor((a + 11 * h + 22 * l) / 451);
+      return new Date(yr, Math.floor((h + l - 7 * mm + 114) / 31) - 1, (h + l - 7 * mm + 114) % 31 + 1);   // easter
+    };
+    let d = when(y); if (d < today) d = when(y + 1);
+    const left = Math.round((d - today) / 86400000), name = m[1].replace(/^the /, '').replace(/\b\w/g, c => c.toUpperCase());
+    if (!left) return done("It's " + name + ' today!', 'love');
+    return done((/weeks/.test(s) && left > 13 ? 'About ' + plural(Math.round(left / 7), 'week') : plural(left, 'day')) + ' until ' + name + '.', 'excited');
+  }
   if ((m = s.match(/(?:days|long) (?:until|till|til|to) (christmas|halloween|new year)/))) {
     const [mo, day] = { christmas: [11, 25], halloween: [9, 31], 'new year': [0, 1] }[m[1]];
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -2126,8 +2173,9 @@ function command(said) {
   if (/^(tell me |say |give me |know |got |hit me with )?(a |another |any |one more |some )?(good |funny |dad |bad )?jokes?( please)?$|^make me laugh$|^(tell|say) (me )?something funny$|^another one$/.test(s)) return done(freshOne(JOKES), 'joy');
   // maths
   const sum = n.replace(/^(what's|what is|how much is|calculate) /, '').replace(/(\d),(\d)/g, '$1$2')
-    .replace(/percent of|% of/g, '*0.01*').replace(/plus/g, '+').replace(/minus/g, '-').replace(/times|multiplied by|×/g, '*').replace(/(\d) ?x ?(?=\d)/g, '$1*').replace(/divided by|over|÷/g, '/').replace(/squared/g, '**2').trim();
-  if (/^[\d.\s+\-*\/()]+$/.test(sum) && sum !== '9/11' && /\d\s*\)?\s*(\*\*|[+\-*\/])\s*\(?\s*\d/.test(sum) && !/\/\/|\/\*|\+\+|--/.test(sum)) {
+    .replace(/percent of|% of/g, '*0.01*').replace(/plus/g, '+').replace(/minus/g, '-').replace(/times|multiplied by|×/g, '*').replace(/(\d) ?x ?(?=\d)/g, '$1*').replace(/divided by|over|÷/g, '/').replace(/squared/g, '**2').replace(/cubed/g, '**3').replace(/(?:to the power of|to the|raised to)( the)? (\d+)(?:st|nd|rd|th)?(?: power)?/g, '**$2')
+    .replace(/(?:the )?square root of (\d+(?:\.\d+)?)/g, '($1**0.5)').replace(/(?:the )?cube root of (\d+(?:\.\d+)?)/g, '($1**(1/3))').trim();
+  if (/^[\d.\s+\-*\/()]+$/.test(sum) && sum !== '9/11' && (/\d\s*\)?\s*(\*\*|[+\-*\/])\s*\(?\s*\d/.test(sum) || /^\(\d[\d.]*\*\*/.test(sum)) && !/\/\/|\/\*|\+\+|--/.test(sum)) {
     try {
       const value = Function('return (' + sum + ')')();
       return done(Number.isFinite(value) ? "That's " + +value.toFixed(6) + '.' : "I can't divide by zero.", Number.isFinite(value) ? 'happy' : 'dizzy');
