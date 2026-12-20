@@ -1095,28 +1095,31 @@ function loadLetters() {
   })();
   return lettersLoading;
 }
-function babbleLetters(text) {
-  const ac = sound(), out = ac.createGain(); out.gain.value = .9; out.connect(voiceBus()); voiceOut = out;
+function babbleLetters(text) {   // "mumble": one sound per syllable (a tiny bit of the consonant, then the vowel), slower and softer than animal crossing
+  const ac = sound(), out = ac.createGain(), lp = ac.createBiquadFilter();
+  out.gain.value = .9; lp.type = 'lowpass'; lp.frequency.value = 3000; lp.connect(out); out.connect(voiceBus()); voiceOut = out;
   const toPerf = performance.now() - ac.currentTime * 1000, words = (text.match(/[a-z0-9']+[.,!?]*/gi) || []).slice(0, 40);
   let at = ac.currentTime + .05;
   babbleSyl = [];
-  const base = /!/.test(text) ? 1.55 : 1.45;   // a bit higher than the samples: small and cute
+  const lift = /!/.test(text) ? 1.06 : 1;
   words.forEach((word, w) => {
-    let chars = word.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/\d/g, 'o').replace(/(.)\1+/g, '$1');
-    if (chars.length > 6) chars = chars.slice(0, 5) + chars.slice(-1);   // long words go by faster
-    const asking = /\?/.test(word), drift = 1 - w / Math.max(10, words.length) * .1;
-    [...chars].forEach((c, i) => {
-      const k = c.charCodeAt(0) - 97; if (k < 0 || k > 25) return;
-      const src = ac.createBufferSource(), env = ac.createGain(), len = .062;
-      src.buffer = letters[k];
-      const up = asking && i >= chars.length - 2 ? 1.25 + i / chars.length * .2 : 1;
-      src.playbackRate.value = base * drift * up * (.92 + Math.random() * .16);
-      env.gain.setValueAtTime(1, at); env.gain.setValueAtTime(1, at + len - .012); env.gain.linearRampToValueAtTime(0, at + len);
-      src.connect(env); env.connect(out); src.start(at); src.stop(at + len + .01);
-      if (/[aeiouy]/.test(c) || !i) babbleSyl.push([toPerf + at * 1000, toPerf + (at + len * 1.6) * 1000]);
-      at += len;
+    const clean = word.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/\d+/g, 'oh');
+    const syl = (clean.match(/[^aeiouy]*[aeiouy]+/g) || [clean || 'u']).slice(0, 4), asking = /\?/.test(word);
+    syl.forEach((p, i) => {
+      const cons = p.match(/^[^aeiouy]*/)[0], vow = (p.match(/[aeiou]/) || ['u'])[0];
+      const rate = lift * (asking && i === syl.length - 1 ? 1.2 : 1) * (1 + Math.random() * .1) * (1 - w / Math.max(10, words.length) * .1);
+      const play = (letter, from, len, vol) => {
+        const k = letter.charCodeAt(0) - 97; if (k < 0 || k > 25) return;
+        const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = letters[k]; src.playbackRate.value = rate;
+        g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .01); g.gain.setValueAtTime(vol, at + len - .02); g.gain.linearRampToValueAtTime(0, at + len);
+        src.connect(g); g.connect(lp); src.start(at, from); src.stop(at + len + .01);
+      };
+      const from = at;
+      if (cons) { play(cons[0], 0, .035, .7); at += .03; }
+      play(vow, .02, .085, .9); at += .085;
+      babbleSyl.push([toPerf + from * 1000, toPerf + at * 1000]);
     });
-    at += /[.!?]$/.test(word) ? .28 : /,$/.test(word) ? .16 : .05;
+    at += /[.!?]$/.test(word) ? .3 : /,$/.test(word) ? .18 : .06;
   });
   return (at - ac.currentTime) * 1000;
 }
