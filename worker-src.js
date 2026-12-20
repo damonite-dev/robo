@@ -421,6 +421,7 @@ async function tooMuch(request, env, path, url) {
 
 // ---------- robo basic: plain html. no javascript, no css, no cookies. for old computers, game consoles, e-readers, text browsers ----------
 // ask with a normal form post, the answer comes back as a new page. the last question + answer ride along in hidden fields so follow-ups work.
+const BABBLE = '__BABBLE__';   // babble/animalese.wav: 26 letter sounds for robo's babble voice (MIT, from animalese.js)
 const BASIC_PICS = __BASICPICS__;   // basic/*.gif: his face as little animated gifs (made by basic/faces.py)
 const escHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function basicPage({ face = 'idle', say = '', you = '', note = '', lq = '', la = '', voice = true }) {
@@ -721,6 +722,7 @@ export default {
         catch (e) { return reply({ voice_problem: e.message }, 500); }
       }
       if (path === '/lite' || path === '/lite/') return Response.redirect(url.origin + '/basic', 301);   // robo lite was folded into robo basic
+      if (path === '/babble.wav') return new Response(fromB64(BABBLE), { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'public, max-age=2592000', 'Access-Control-Allow-Origin': '*' } });
       if (path === '/faces' || path === '/faces/') return new Response(FACES, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       // the vita app is too big to carry in the worker (3 MB limit), so it lives on the github release
