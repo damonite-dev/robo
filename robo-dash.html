@@ -809,13 +809,13 @@ function poke(spot = 'eye') {
   annoy = Math.max(0, annoy - Math.floor((now - annoyAt) / 4000)) + 1;   // calms down 1 level every 4s
   annoyAt = now;
   const away = () => { glance = { x: (Math.random() < .5 ? -1 : 1) * 36, y: 6 }; nextGlance = now + 3000; };
-  if (now < sulkUntil) { feel('annoyed', 2500); away(); if (annoy > 9) { hint('seriously?'); sulkUntil = now + 5000; } return; }   // sulking: ignores you
+  if (now < sulkUntil) { feel('annoyed', 2500); away(); if (annoy > 9) sulkUntil = now + 5000; return; }   // sulking: ignores you
   if (spot === 'mouth' && annoy <= 3) { feel('laughing', 1200); return boop(880, .12, .08); }   // tickle
   if (annoy <= 1) { feel('ouch', 550); boop(700, .14, .1); }   // flinch >_<
   else if (annoy === 2) { feel('suspicious', 1600); boop(520, .16, .09); }
-  else if (annoy === 3) { feel('annoyed', 2200); away(); hint('hey.'); boop(360, .2, .1); }
-  else if (annoy <= 5) { feel('angry', 2400); hint(['quit it!', 'stop poking me', 'rude.'][annoy - 4] || 'quit it!'); boop(260, .25, .12); }
-  else { feel('annoyed', 4500); away(); hint("ok i'm ignoring you now."); sulkUntil = now + 6000; annoy = 7; boop(200, .35, .12); }
+  else if (annoy === 3) { feel('annoyed', 2200); away(); boop(360, .2, .1); }
+  else if (annoy <= 5) { feel('angry', 2400); boop(260, .25, .12); }
+  else { feel('annoyed', 4500); away(); sulkUntil = now + 6000; annoy = 7; boop(200, .35, .12); }
 }
 
 // ---- Assistant ----
