@@ -447,6 +447,7 @@ function frame(t) {
 
   let look = glance;
   if (pointer) look = pointer;
+  else if (t < followUntil && follow && !thinking) look = follow;
   if (name === 'shy') look = { x: -30, y: 14 };
   if (name === 'dizzy') look = { x: Math.cos(t / 90) * 22, y: Math.sin(t / 90) * 14 };
   if (name === 'ouch') look = { x: Math.sin(t / 22) * 6, y: 4 };   // a little wince-shake
@@ -724,6 +725,16 @@ function stopListening() {
 addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
 addEventListener('blur', stopListening);
 function lookToward(e) { pointer = { x: (e.clientX / innerWidth - .5) * 70, y: (e.clientY / innerHeight - .5) * 40 }; }
+// move the mouse (or lift your finger) and he stares at it for a bit, then goes back to looking around
+let follow = null, followUntil = 0;
+function stareAt(e, ms) {
+  follow = { x: (e.clientX / innerWidth - .5) * 70, y: (e.clientY / innerHeight - .5) * 40 };
+  followUntil = performance.now() + ms;
+  lastActive = performance.now();   // someone's here, not bored
+}
+addEventListener('pointermove', e => { if (!drag && e.pointerType === 'mouse') stareAt(e, 1800); });
+document.addEventListener('pointerleave', () => followUntil = 0);
+addEventListener('blur', () => followUntil = 0);
 addEventListener('pointerdown', e => {
   if (e.target.closest('input, button, #answer') || (pull && e.target.closest('#curtain') && curtain.scrollHeight > curtain.clientHeight)) return;
   cancelAnimationFrame(anim);
@@ -751,6 +762,7 @@ addEventListener('pointermove', e => {
 });
 function release(e) {
   if (!drag) return;
+  if (e.clientX != null) stareAt(e, 1400);   // keeps looking where your finger was for a sec
   const { from, moved, held, woke } = drag;
   clearTimeout(holdTimer);
   if (held) stopListening();
