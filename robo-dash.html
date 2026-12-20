@@ -311,7 +311,12 @@ const looks = {
   excited: { w: 88, h: 112, mc: 22, mw: 70, mo: 22 },
   wink: { hr: -92, lb: .1, mc: 22, mw: 62 },
   dizzy: { h: 66, w: 66, hr: 30, mw: 40, mc: -6, mo: 10 },
-  ouch: { sq: 1, mw: 56, mc: -12, mo: 12 }   // hit: eyes squeezed shut > <, gritted grimace (the 404 page)
+  ouch: { sq: 1, mw: 56, mc: -12, mo: 12 },   // hit: eyes squeezed shut > <, gritted grimace (the 404 page)
+  laughing: { lb: .72, mc: 26, mw: 76, mo: 28 },                        // squinty, big grin, bouncing
+  confused: { hr: -26, wr: -8, h: 94, tilt: 9, mw: 28, mc: -4, mx: 12 }, // one eye squints, head tilts, a "?" pops up
+  smug: { lt: .42, lb: .18, mc: 18, mw: 46, mx: 16, tilt: -5 },          // heh. lopsided grin
+  determined: { lt: .3, a: .22, mc: 6, mw: 46 },                         // locked in
+  grateful: { lb: .48, h: 94, mc: 20, mw: 52, tilt: -4 }                 // aww thanks
 };
 const cur = { ...base, x: 0, y: 0, ...bootShape(0) };   // start as the thin line
 const BOOT = 3300;
@@ -352,15 +357,33 @@ const recharging = () => Date.now() < rechargeUntil;
 const sleepyTime = () => recharging();
 const nightTime = () => { const h = new Date().getHours(); return h >= 22 || h < 7; };
 function feel(name, ms) { emotion = name; emotionUntil = performance.now() + ms; }
+// what face goes with what he's saying. just word-spotting, costs nothing
+function moodOf(text, question) {
+  const r = ' ' + String(text || '').toLowerCase() + ' ', q = ' ' + String(question || '').toLowerCase() + ' ';
+  if (/\bjoke|funny|make me laugh\b/.test(q) || /\b(ha(ha)+|hehe|lol|lmao)\b/.test(r)) return 'laughing';
+  if (/\b(stupid|dumb|idiot|hate you|you suck|shut up)\b/.test(q)) return 'smug';
+  if (/\b(good ?night|going to (bed|sleep)|i'?m tired|sleepy)\b/.test(q)) return 'sleepy';
+  if (/\b(sorry|aw+ man|that'?s rough|that sucks|oh no|sad|unfortunately|miss (you|them|her|him)|tough)\b/.test(r)) return 'sad';
+  if (/\b(thank(s| you)|appreciate|that'?s (so )?(nice|sweet|kind))\b/.test(r) || /\b(thank(s| you)|love you|you'?re (the )?best)\b/.test(q)) return 'grateful';
+  if (/\b(wow|whoa|woah|no way|seriously|wild|insane|crazy|holy)\b/.test(r)) return 'surprised';
+  if (/\b(not sure|no idea|i don'?t know|hmm+|confus|depends|tricky|good question)\b/.test(r)) return 'confused';
+  if (/\b(love|adorable|cute|aww+|wholesome)\b/.test(r)) return 'love';
+  if ((r.match(/!/g) || []).length >= 2 || /\b(awesome|amazing|let'?s go|so cool|sick|fire|yay|heck yeah|congrats)\b/.test(r)) return 'excited';
+  if (/\b(honestly|obviously|of course|easy|pfft|nah|clearly|trust me)\b/.test(r)) return 'smug';
+  if (/\b(you got this|let'?s do (it|this)|keep going|don'?t give up)\b/.test(r)) return 'determined';
+  if (/\?\s*$/.test(r.trim())) return 'curious';
+  if (/!/.test(r)) return 'joy';
+  return ['happy', 'happy', 'joy', 'curious'][Math.floor(Math.random() * 4)];
+}
 function restingLook() {
-  const m = /[?&]face/.test(location.search) && new URLSearchParams(location.search).get('mood');   // ?face&mood=curious: the 404 page's face
+  const m = /[?&]face/.test(location.search) && new URLSearchParams(location.search).get('mood');   // ?face&mood=curious: the 404 page's face
   if (m && looks[m]) return m;
   if (sleepyTime()) return 'asleep';
   return 'neutral';
 }
 const rand = (a, b) => a + Math.random() * (b - a);
 
-face.innerHTML = '<g id="all"><g id="eL"></g><g id="eR"></g><path id="mouth" style="fill:var(--robo);stroke:var(--robo)" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/><g id="dots" style="fill:var(--robo)" opacity="0"><circle cx="170" r="7"/><circle cx="200" r="7"/><circle cx="230" r="7"/></g><text id="bang" x="338" y="62" style="fill:var(--robo)" font-size="54" font-weight="700" opacity="0">!</text><text id="zzz" style="fill:var(--robo)" font-size="28" font-weight="700">z z</text></g>';
+face.innerHTML = '<g id="all"><g id="eL"></g><g id="eR"></g><path id="mouth" style="fill:var(--robo);stroke:var(--robo)" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/><g id="dots" style="fill:var(--robo)" opacity="0"><circle cx="170" r="7"/><circle cx="200" r="7"/><circle cx="230" r="7"/></g><text id="bang" x="338" y="62" style="fill:var(--robo)" font-size="54" font-weight="700" opacity="0">!</text><text id="huh" x="332" y="60" style="fill:var(--robo)" font-size="50" font-weight="700" opacity="0">?</text><text id="zzz" style="fill:var(--robo)" font-size="28" font-weight="700">z z</text></g>';
 for (const id of ['eL', 'eR']) $(id).innerHTML = '<rect style="fill:var(--robo)"/><path fill="#05090b"/><path fill="#05090b"/><path fill="none" style="stroke:var(--robo)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>';
 
 // face styles: eye shape. colors are just css
@@ -400,18 +423,18 @@ function frame(t) {
   // little things he does on his own
   if (talking || thinking) nextIdle = t + 5000;
   if (t > nextIdle) {
-    if (!emotion && pull < .03 && !sleepyTime()) {
+    if (!emotion && pull < .03 && !sleepyTime() && !new URLSearchParams(location.search).get('mood')) {
       // the longer nobody talks to him, the more bored he gets
       const alone = t - lastActive;
-      const list = alone > 240000 ? ['bored', 'bored', 'meh', 'meh', 'sigh', 'yawn', 'curious', 'happy']
-        : alone > 60000 ? ['bored', 'meh', 'sigh', 'yawn', 'happy', 'curious', 'suspicious', 'wink']
-        : ['happy', 'curious', 'suspicious', 'wink', 'bored', 'yawn', 'joy', 'happy', weatherMood === 'wow' ? 'surprised' : 'curious'];
+      const list = alone > 300000 ? ['bored', 'meh', 'sigh', 'yawn', 'curious', 'happy', 'smug', 'bored']
+        : alone > 120000 ? ['bored', 'meh', 'yawn', 'happy', 'curious', 'wink', 'smug', 'love', 'suspicious']
+        : ['happy', 'curious', 'wink', 'joy', 'love', 'excited', 'smug', 'suspicious', 'confused', 'grateful', 'happy', 'joy', weatherMood === 'wow' ? 'surprised' : 'curious'];
       const pick = list[Math.floor(Math.random() * list.length)];
       const slow = /bored|meh|sigh/.test(pick);
-      feel(pick, pick === 'wink' ? 450 : slow ? rand(3500, 8000) : rand(1400, 3200));
+      feel(pick, pick === 'wink' ? 450 : slow ? rand(3500, 8000) : rand(1800, 3600));
       if (slow && Math.random() < .6) { glance = { x: rand(-30, 30), y: rand(4, 12) }; nextGlance = t + 3500; }   // stares off at nothing
     }
-    nextIdle = t + (t - lastActive > 60000 ? rand(9000, 16000) : rand(6000, 13000));
+    nextIdle = t + (t - lastActive > 120000 ? rand(8000, 15000) : rand(3500, 8000));
   }
   if (t > nextGlance) {
     glance = Math.random() < .45 ? { x: 0, y: 0 } : { x: rand(-34, 34), y: rand(-14, 14) };
@@ -426,6 +449,7 @@ function frame(t) {
   if (name === 'shy') look = { x: -30, y: 14 };
   if (name === 'dizzy') look = { x: Math.cos(t / 90) * 22, y: Math.sin(t / 90) * 14 };
   if (name === 'ouch') look = { x: Math.sin(t / 22) * 6, y: 4 };   // a little wince-shake
+  if (name === 'laughing') look = { x: Math.sin(t / 55) * 3, y: -4 };
   if (pull > .03) look = { x: Math.sin(t / 700) * 8, y: -26 };
 
   if (t - wokeAt < 1200) look = { x: (t - wokeAt < 500 ? Math.sin(t / 25) * 7 : 0), y: -14 };
@@ -442,6 +466,7 @@ function frame(t) {
   const target = { ...base, ...looks[name], x: look.x, y: look.y };
   if (boot < BOOT) Object.assign(target, bootShape(boot));
   if (talking) target.mo = Math.abs(Math.sin(t / 85) * Math.sin(t / 230)) * 38;
+  if (name === 'laughing') target.oy = -Math.abs(Math.sin(t / 110)) * 10;
   if (thinking && name === 'thinking') {
     // look up at the thought, check the other side, then squeeze eyes: hmm...
     thinkFrom = thinkFrom ?? t;
@@ -489,6 +514,8 @@ function frame(t) {
     d.setAttribute('r', [6, 10, 15][i] * pop);
   });
   $('bang').setAttribute('opacity', t - wokeAt < 900 ? 1 : 0);
+  $('huh').setAttribute('opacity', name === 'confused' ? 1 : 0);
+  $('huh').setAttribute('y', 60 + Math.sin(t / 300) * 4);
   $('ear').hidden = !(listening || t < armedUntil);
   drawCaption();
   // the little text bar goes away a few seconds after he's done
@@ -967,7 +994,8 @@ async function streamAnswer(messages, question) {
       if (msg.tired) tired = true;
       if (msg.t) {
         text += msg.t;
-        if (!started) { started = true; thinking = false; emotion = null; feel('happy', 2500); asked = question; if (voice) captionBegin(question); }
+        if (!started) { started = true; thinking = false; emotion = null; asked = question; if (voice) captionBegin(question); }
+        feel(moodOf(text, question), 4000);   // re-read every bit, so it holds as long as he's talking
         if (!voice) note(text.trim(), question);
         answerUntil = performance.now() + 9000;
         speakReady(false);
@@ -981,7 +1009,8 @@ async function streamAnswer(messages, question) {
   if (voice) voice.end();
   lastSaid = text; asked = '';
   answerUntil = performance.now() + (muted ? Math.max(8000, text.length * 80) : 9000);
-  if (!started) say(text, 'curious');
+  if (!started) say(text, moodOf(text, question));
+  else feel(moodOf(text, question), 3500);   // keep the look for a beat after he's done
   return text;
 }
 async function speak(text) {
@@ -1061,7 +1090,7 @@ function say(text, mood) {
   lastSaid = text;
   note(text, asked); asked = '';
   talking = true;
-  if (mood) feel(mood, 2500);
+  if (mood) feel(mood, Math.max(3000, text.length * 70));
   clearTimeout(doneTimer);
   if (muted) {   // text only, and leave it up long enough to read
     hush(); talking = false;
@@ -1161,7 +1190,7 @@ async function askAI(question) {
     chat.push({ role: 'user', content: question }, { role: 'assistant', content: reply });
     chat.splice(0, chat.length - 8);
     emotion = null;
-    say(reply, 'happy');
+    say(reply, moodOf(reply, question));
   } catch (e) {
     emotion = null;
     const why = e.message === '403' ? 'Ollama blocked me (403). OLLAMA_ORIGINS is not applied: set it to *, then quit and reopen Ollama.'
