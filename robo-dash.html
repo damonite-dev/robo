@@ -316,7 +316,8 @@ const looks = {
   confused: { hr: -26, wr: -8, h: 94, tilt: 9, mw: 28, mc: -4, mx: 12 }, // one eye squints, head tilts, a "?" pops up
   smug: { lt: .42, lb: .18, mc: 18, mw: 46, mx: 16, tilt: -5 },          // heh. lopsided grin
   determined: { lt: .3, a: .22, mc: 6, mw: 46 },                         // locked in
-  grateful: { lb: .48, h: 94, mc: 20, mw: 52, tilt: -4 }                 // aww thanks
+  grateful: { lb: .48, h: 94, mc: 20, mw: 52, tilt: -4 },                // aww thanks
+  annoyed: { lt: .42, a: .18, mc: -6, mw: 36, mx: -10, tilt: 3 }         // poked too much. side-eye
 };
 const cur = { ...base, x: 0, y: 0, ...bootShape(0) };   // start as the thin line
 const BOOT = 3300;
@@ -760,7 +761,9 @@ function release(e) {
     if (open && from < .5) feel('surprised', 700);
     if (!open) feel(from > .5 ? 'happy' : 'suspicious', 1400);
   } else if (!moved && !held && !woke && e.type === 'pointerup' && !pull) {
+    const spot = touched(e);
     if (listening && recognizer && recognizer.tap) stopListening();
+    else if (spot) poke(spot);   // poked in the eye or tickled: he reacts instead of listening
     else if (tapTalk) startListening(true);   // if he's busy it says why instead of ignoring you
     else if (talking) quiet();   // tap to shush
     else poke();
@@ -768,12 +771,39 @@ function release(e) {
 }
 addEventListener('pointerup', release);
 addEventListener('pointercancel', release);
-function poke() {
+// did that tap land on his eyes or his mouth? (a little bigger than they look, so it's easy to hit)
+function touched(e) {
+  const near = (el, pad) => { const r = el.getBoundingClientRect(); return r.width && e.clientX > r.left - pad && e.clientX < r.right + pad && e.clientY > r.top - pad && e.clientY < r.bottom + pad; };
+  if (near($('eL').firstChild, 18) || near($('eR').firstChild, 18)) return 'eye';
+  if (near($('mouth'), 16)) return 'mouth';
+  return null;
+}
+// poking him: it's fine once or twice. keep going and he gets annoyed, then sulks
+let annoy = 0, annoyAt = 0, sulkUntil = 0;
+function boop(freq, len, vol) {   // tiny sound so the poke feels real
+  if (muted) return;
+  try {
+    const ac = sound(), t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * .55, t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + len + .02);
+  } catch (e) {}
+}
+function poke(spot = 'eye') {
   const now = performance.now();
+  lastActive = now;
   pokes = pokes.filter(p => now - p < 3000); pokes.push(now);
-  if (pokes.length >= 8) { feel('dizzy', 2500); pokes = []; }
-  else if (pokes.length >= 5) feel('angry', 2000);
-  else { const l = ['joy', 'wink', 'surprised', 'shy', 'excited', 'happy']; feel(l[Math.floor(Math.random() * l.length)], 1100); }
+  if (pokes.length >= 8) { feel('dizzy', 2500); pokes = []; annoy = 3; annoyAt = now; return boop(500, .4, .12); }   // poked way too fast
+  annoy = Math.max(0, annoy - Math.floor((now - annoyAt) / 4000)) + 1;   // calms down 1 level every 4s
+  annoyAt = now;
+  const away = () => { glance = { x: (Math.random() < .5 ? -1 : 1) * 36, y: 6 }; nextGlance = now + 3000; };
+  if (now < sulkUntil) { feel('annoyed', 2500); away(); if (annoy > 9) { hint('seriously?'); sulkUntil = now + 5000; } return; }   // sulking: ignores you
+  if (spot === 'mouth' && annoy <= 3) { feel('laughing', 1200); return boop(880, .12, .08); }   // tickle
+  if (annoy <= 1) { feel('ouch', 550); boop(700, .14, .1); }   // flinch >_<
+  else if (annoy === 2) { feel('suspicious', 1600); boop(520, .16, .09); }
+  else if (annoy === 3) { feel('annoyed', 2200); away(); hint('hey.'); boop(360, .2, .1); }
+  else if (annoy <= 5) { feel('angry', 2400); hint(['quit it!', 'stop poking me', 'rude.'][annoy - 4] || 'quit it!'); boop(260, .25, .12); }
+  else { feel('annoyed', 4500); away(); hint("ok i'm ignoring you now."); sulkUntil = now + 6000; annoy = 7; boop(200, .35, .12); }
 }
 
 // ---- Assistant ----
