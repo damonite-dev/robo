@@ -2310,10 +2310,17 @@ addEventListener('pointerdown', () => { dimmed = false; drawDim(); });
 setInterval(drawDim, 500);
 
 // ---- things he does when left alone (silent) ----
-const ACTS = {};   // idle bits removed: he just blinks, looks around, and sleeps at night
+// face only (no props, no sounds): the user wants him to just be a face, so everything here is eyes, mouth and how his face moves. value = how long it lasts (ms)
+const ACTS = { stretch: 4500, sneeze: 2600, peek: 6000, spin: 4000, doze: 6500, doubletake: 2800, hum: 5000, lookaround: 4800, hiccup: 3200, sigh: 3400, bop: 3600, zoneout: 5200 };
+// what he's more likely to do at each time of day
+function actPool() {
+  const h = new Date().getHours(), pool = Object.keys(ACTS).filter(n => n !== lastAct);
+  const extra = h < 10 ? ['stretch', 'stretch', 'doze', 'sigh'] : h >= 20 ? ['doze', 'doze', 'zoneout', 'sigh'] : h >= 13 && h < 16 ? ['zoneout', 'doze', 'hum'] : ['hum', 'bop', 'lookaround', 'doubletake'];
+  return pool.concat(extra.filter(n => n !== lastAct));
+}
 let act = null, nextAct = performance.now() + 20000, lastAct = '';
 function startAct(name) { act = { name, from: performance.now() }; lastAct = name; emotion = null; }
-function stopAct() { act = null; nextAct = performance.now() + rand(15000, 32000); }
+function stopAct() { act = null; nextAct = performance.now() + rand(12000, 26000); }
 addEventListener('pointerdown', stopAct);
 let lastTouch = Date.now();
 addEventListener('pointerdown', () => {
@@ -2346,7 +2353,7 @@ function idle(t, target) {
   const busy = talking || thinking || listening || ringing || pull > .03 || sleepyTime() || t < armedUntil;
   if (busy) { if (act) stopAct(); nextAct = Math.max(nextAct, t + 12000); }
   else if (!act && !emotion && t > nextAct && Object.keys(ACTS).length) {
-    const month = new Date().getMonth(), names = Object.keys(ACTS).filter(n => n !== lastAct && (n !== 'snow' || month >= 10 || month <= 1) && (n !== 'santa' || month === 11));
+    const names = actPool();
     startAct(names[Math.floor(Math.random() * names.length)]);
   }
   Object.values(props).forEach(g => g.setAttribute('opacity', 0)); notes.forEach(n => n.setAttribute('opacity', 0));
@@ -2437,6 +2444,32 @@ function idle(t, target) {
     if (k < .55) Object.assign(target, { lt: .7, mw: 40, mc: 0, mo: 20 + ease(k / .4) * 34, oy: -ease(k / .4) * 22, w: 70 + k * 30 });
     else if (k < .8) Object.assign(target, { tilt: Math.sin((k - .55) * 25) * 10, lt: .3, mc: 10 });
     else Object.assign(target, { lb: .45, mc: 20, mw: 60 });
+  } else if (act.name === 'doze') {   // eyes get heavy, head sinks... then he jolts awake and looks around like nothing happened
+    if (k < .62) { const d = ease(k / .55); Object.assign(target, { lt: .25 + d * .7, oy: d * 18, y: d * 8, tilt: d * 5, mw: 30, mc: 2, mo: d * 6 }); nextBlink = t + 800; }
+    else if (k < .7) Object.assign(target, { h: 104, w: 94, lt: 0, oy: -10, mw: 22, mc: 0, mo: 14 });
+    else Object.assign(target, { x: Math.sin(s / 260) * 26, y: -4, lt: .3, mc: 8, mw: 34, tilt: -3 });
+  } else if (act.name === 'doubletake') {   // glances off, looks back, then whips back again: wait what
+    if (k < .28) Object.assign(target, { x: -34, y: 2, mc: 8 });
+    else if (k < .45) Object.assign(target, { x: 0, y: 0, mc: 8 });
+    else if (k < .65) Object.assign(target, { x: -38, y: -2, h: 102, w: 92, lt: 0, mc: 0, mw: 22, mo: 12, oy: -6 });
+    else Object.assign(target, { x: 6, lt: .38, mc: -2, mw: 30, tilt: 4 });
+  } else if (act.name === 'hum') {   // eyes happy-closed, mouth humming, swaying (silent)
+    Object.assign(target, { lb: .55, mw: 20, mc: 4, mo: 6 + Math.abs(Math.sin(s / 180)) * 7, tilt: Math.sin(s / 520) * 7, oy: -Math.abs(Math.sin(s / 520)) * 6, x: Math.sin(s / 520) * 8 });
+  } else if (act.name === 'lookaround') {   // slowly checks out the room
+    Object.assign(target, { x: Math.sin(s / 720) * 36, y: -6 + Math.sin(s / 1300) * 9, mc: 6, mw: 34, hr: Math.sin(s / 720) * 10 });
+  } else if (act.name === 'hiccup') {   // three little hiccups
+    const hic = [.15, .45, .75].some(m => k > m && k < m + .07);
+    Object.assign(target, hic ? { oy: -16, h: 100, w: 92, lt: 0, mw: 16, mc: 0, mo: 12 } : { mw: 26, mc: -2, mo: 3, lt: .2 });
+  } else if (act.name === 'sigh') {   // big breath in, slow breath out
+    if (k < .35) Object.assign(target, { oy: -8 * ease(k / .35), h: 96, mw: 24, mc: 0, mo: 8 * ease(k / .35) });
+    else if (k < .8) { const o = ease((k - .35) / .45); Object.assign(target, { oy: 10 * o, lt: .45 * o, mw: 40, mc: -3, mo: 10 * (1 - o), tilt: 3 * o }); }
+    else Object.assign(target, { lt: .3, mc: 4, mw: 40, oy: 6 });
+  } else if (act.name === 'bop') {   // little happy shimmy
+    Object.assign(target, { lb: .5, mc: 22, mw: 60, ox: Math.sin(s / 170) * 14, oy: -Math.abs(Math.sin(s / 170)) * 7, tilt: Math.sin(s / 170) * 6 });
+  } else if (act.name === 'zoneout') {   // stares off into space... blink, back
+    if (k < .85) Object.assign(target, { x: 0, y: 8, lt: .28, mw: 24, mc: 0, mo: 4 + k * 3, h: 88 });
+    else { if (k < .88) nextBlink = t; Object.assign(target, { h: 100, mc: 10, mw: 36 }); }
+    if (k < .85) nextBlink = Math.max(nextBlink, t + 700);   // no blinking while zoned out
   } else if (act.name === 'spin') {   // rolls his eyes in circles and gets woozy
     const turn = s / 150;
     Object.assign(target, k < .75 ? { x: Math.cos(turn) * 34, y: Math.sin(turn) * 24, mw: 28, mo: 10 } : { h: 60, w: 60, mc: -6, mo: 6, tilt: Math.sin(s / 90) * 6 });
