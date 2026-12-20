@@ -209,7 +209,7 @@
     <div id="settings" hidden>
       <form id="form"><input id="city" placeholder="City or ZIP" aria-label="City or ZIP"><button>save</button></form>
       <form id="brain"><input id="host" placeholder="AI computer IP" aria-label="AI computer IP address"><input id="pass" placeholder="robo key" aria-label="Robo key" hidden><button>save</button></form>
-      <div class="row"><button id="heyrobo" type="button" hidden>hey robo: off</button><button id="voicepick" type="button" hidden></button><button id="tapmode" type="button">tap to talk: on</button><button id="color" type="button"></button><button id="style" type="button"></button><button id="clean" type="button"></button><button id="nightdim" type="button">night dim: on</button><button id="full" type="button"><span>full screen</span><i>go</i></button></div>
+      <div class="row"><button id="heyrobo" type="button" hidden>hey robo: off</button><button id="wakevoice" type="button" hidden><span>hey robo voice</span><i>teach</i></button><button id="voicepick" type="button" hidden></button><button id="tapmode" type="button">tap to talk: on</button><button id="color" type="button"></button><button id="style" type="button"></button><button id="clean" type="button"></button><button id="nightdim" type="button">night dim: on</button><button id="full" type="button"><span>full screen</span><i>go</i></button></div>
       <div id="status"></div>
       <div id="adbox" hidden><small>sponsored</small><div id="kaiad"></div></div>
     </div>
@@ -565,9 +565,9 @@ function wake() {
   return true;
 }
 let holdTimer, recognizer, hintTimer;
-function hint(text) {
+function hint(text, ms = 6000) {
   $('hint').textContent = text; $('hint').hidden = false;
-  clearTimeout(hintTimer); hintTimer = setTimeout(() => $('hint').hidden = true, 6000);
+  clearTimeout(hintTimer); hintTimer = setTimeout(() => $('hint').hidden = true, ms);
 }
 // opened from robo-server.py? then the pc does the listening and talks to ollama
 const KAI = false;   // true in the kaios app build
@@ -1205,7 +1205,7 @@ async function askAI(question) {
     if (r.text) {
       // a little pause to think, like he's actually answering
       thinking = true; talking = false; hush();
-      if (!slow) await new Promise(go => setTimeout(go, r.chat ? rand(700, 1500) : rand(300, 600)));
+      if (!slow) await new Promise(go => setTimeout(go, r.chat ? rand(250, 500) : rand(120, 260)));
       thinking = false;
       say(r.text, r.mood);
       if (r.listen) armAfterTalk = true;
@@ -1256,6 +1256,133 @@ onSend('ask', e => {
   if (q) { slide(0); askAI(q); }
 });
 
+// on-device "hey robo": mfcc features + dtw against the 3 times you said it. no ai, no upload, no credits
+const Wake = (() => {
+  const SR = 16000, WIN = 400, HOP = 160, NFFT = 512, NMEL = 26, NCEP = 13;
+  const hz2mel = h => 2595 * Math.log10(1 + h / 700), mel2hz = m => 700 * (10 ** (m / 2595) - 1);
+  // mel filterbank
+  const bank = [];
+  { const lo = hz2mel(80), hi = hz2mel(7600), pts = [];
+    for (let i = 0; i < NMEL + 2; i++) pts.push(Math.floor((NFFT + 1) * mel2hz(lo + (hi - lo) * i / (NMEL + 1)) / SR));
+    for (let m = 1; m <= NMEL; m++) {
+      const f = new Float32Array(NFFT / 2 + 1);
+      for (let k = pts[m - 1]; k < pts[m]; k++) f[k] = (k - pts[m - 1]) / Math.max(1, pts[m] - pts[m - 1]);
+      for (let k = pts[m]; k <= pts[m + 1]; k++) f[k] = (pts[m + 1] - k) / Math.max(1, pts[m + 1] - pts[m]);
+      bank.push(f);
+    } }
+  const ham = new Float32Array(WIN).map((_, i) => .54 - .46 * Math.cos(2 * Math.PI * i / (WIN - 1)));
+  const dct = [];
+  for (let c = 1; c < NCEP; c++) { const row = new Float32Array(NMEL); for (let m = 0; m < NMEL; m++) row[m] = Math.cos(Math.PI * c * (m + .5) / NMEL); dct.push(row); }
+  // tiny radix-2 fft (in place)
+  const re = new Float32Array(NFFT), im = new Float32Array(NFFT);
+  function fft() {
+    for (let i = 1, j = 0; i < NFFT; i++) {
+      let b = NFFT >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let len = 2; len <= NFFT; len <<= 1) {
+      const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a);
+      for (let i = 0; i < NFFT; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const p = i + k, q = p + len / 2, tr = re[q] * cr - im[q] * ci, ti = re[q] * ci + im[q] * cr;
+          re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti;
+          const n = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = n;
+        }
+      }
+    }
+  }
+  // 16k mono samples -> frames of 12 cepstra (+ frame loudness), loud enough parts only
+  function features(x) {
+    const out = [], loud = [];
+    for (let s = 0; s + WIN <= x.length; s += HOP) {
+      re.fill(0); im.fill(0);
+      let e = 0;
+      for (let i = 0; i < WIN; i++) { const v = (x[s + i] - .97 * (x[s + i - 1] || 0)) * ham[i]; re[i] = v; e += x[s + i] * x[s + i]; }
+      fft();
+      const mel = new Float32Array(NMEL);
+      for (let m = 0; m < NMEL; m++) { let a = 0; const f = bank[m]; for (let k = 0; k <= NFFT / 2; k++) if (f[k]) a += f[k] * (re[k] * re[k] + im[k] * im[k]); mel[m] = Math.log(a + 1e-10); }
+      out.push(mel);
+      loud.push(Math.sqrt(e / WIN));
+    }
+    if (!out.length) return [];
+    // background hiss shouldn't count: everything more than ~30 dB under the loudest bit is just "quiet"
+    let top = -1e9; for (const m of out) for (const v of m) top = Math.max(top, v);
+    const peak = Math.max(1e-6, ...loud), keep = loud.map(l => l > peak * .1);
+    const res = [];
+    for (let i = 0; i < out.length; i++) {
+      if (!keep[i] && !(keep[i - 1] && keep[i + 1])) continue;   // skip quiet frames, also pauses in the middle ("hey... robo")
+      const mel = out[i].map(v => Math.max(v, top - 7));
+      res.push(dct.map(row => { let a = 0; for (let m = 0; m < NMEL; m++) a += row[m] * mel[m]; return a; }));
+    }
+    return res;
+  }
+  // mean/variance normalize over the first n frames, so different mics and rooms still match
+  function norm(f, n = f.length) {
+    n = Math.min(n, f.length); if (!n) return f;
+    const d = f[0].length, mu = new Array(d).fill(0), sd = new Array(d).fill(0);
+    for (let i = 0; i < n; i++) for (let k = 0; k < d; k++) mu[k] += f[i][k] / n;
+    for (let i = 0; i < n; i++) for (let k = 0; k < d; k++) sd[k] += (f[i][k] - mu[k]) ** 2 / n;
+    return f.map(r => r.map((v, k) => (v - mu[k]) / Math.sqrt(sd[k] + 1e-3)));
+  }
+  // how far apart two clips are (lower = more alike). open end: the clip can keep going after the match ("hey robo what time is it")
+  function dtw(t, s) {
+    const n = t.length, m = s.length; if (!n || !m) return 1e9;
+    const INF = 1e9; let prev = new Float32Array(m + 1).fill(INF), cur = new Float32Array(m + 1);
+    prev[0] = 0;
+    const d = (a, b) => { let x = 0; for (let k = 0; k < a.length; k++) x += (a[k] - b[k]) ** 2; return Math.sqrt(x); };
+    const lens = []; let plen = new Float32Array(m + 1), clen = new Float32Array(m + 1);
+    for (let i = 1; i <= n; i++) {
+      cur.fill(INF); clen.fill(0);
+      const lo = Math.max(1, Math.floor(i * .45)), hi = Math.min(m, Math.ceil(i * 2.2) + 4);   // no crazy stretching
+      for (let j = lo; j <= hi; j++) {
+        const c = d(t[i - 1], s[j - 1]);
+        let best = prev[j - 1], L = plen[j - 1];
+        if (prev[j] < best) { best = prev[j]; L = plen[j]; }
+        if (cur[j - 1] < best) { best = cur[j - 1]; L = clen[j - 1]; }
+        if (best < INF) { cur[j] = best + c; clen[j] = L + 1; }
+      }
+      [prev, cur] = [cur, prev]; [plen, clen] = [clen, plen];
+    }
+    let best = INF;
+    for (let j = Math.floor(n * .55); j <= Math.min(m, Math.ceil(n * 1.9)); j++) if (prev[j] < INF) best = Math.min(best, prev[j] / plen[j]);
+    return best;
+  }
+  function score(templates, feat) {
+    const longest = Math.max(...templates.map(t => t.length));
+    const s = norm(feat, Math.round(longest * 1.1));
+    const ds = templates.map(t => dtw(t, s)).sort((a, b) => a - b);
+    return (ds[0] + ds[1]) / 2;   // has to look like at least two of them
+  }
+  // from 3 recordings: the templates and how close a match has to be
+  function train(clips) {
+    const t = clips.map(features).filter(f => f.length > 15).map(f => norm(f));
+    if (t.length < 3) return null;
+    const pair = [];
+    for (let i = 0; i < t.length; i++) for (let j = 0; j < t.length; j++) if (i !== j) pair.push(dtw(t[i], t[j]));
+    const avg = pair.reduce((a, b) => a + b, 0) / pair.length;
+    return { t: t.map(f => f.map(r => r.map(v => Math.round(v * 100) / 100))), limit: avg * 1.25 + .35, spread: avg, ms: t.reduce((a, f) => a + f.length, 0) / t.length * 10 };
+  }
+  return { SR, features, norm, dtw, score, train };
+})();
+let wakeVoice = null, teaching = null;   // wakeVoice: your "hey robo", learned on this device. teaching: waiting for the 3 samples
+try { wakeVoice = JSON.parse(localStorage.getItem('roboWakeVoice') || 'null'); } catch (e) {}
+function teachWake() {
+  const clips = [];
+  hint('say "hey robo" like you normally would. 1 of 3', 30000);
+  feel('curious', 3000);
+  teaching = (audio, ms) => {
+    if (ms < 250 || ms > 2200) return hint(ms > 2200 ? 'just "hey robo", nothing after it. try again' : 'didn\'t catch that. say "hey robo"', 30000);
+    clips.push(audio); chime();
+    if (clips.length < 3) return hint('again. ' + (clips.length + 1) + ' of 3', 30000);
+    teaching = null;
+    const v = Wake.train(clips);
+    if (!v || v.spread > 2.6) { hint('those sounded pretty different. let\'s try again'); return setTimeout(teachWake, 1800); }
+    wakeVoice = v; try { localStorage.setItem('roboWakeVoice', JSON.stringify(v)); } catch (e) {}
+    feel('joy', 2000); hint('got it. say "hey robo" anytime');
+  };
+}
+const googleEars = () => googleOk && !(PHONE && served);   // computers with google's speech: that already listens for free
 // ---- "hey robo": keeps the mic open and asks the pc what it heard ----
 // all the ways speech engines mishear "hey robo"
 const NAME = '(?:robo|robbo|roboh|robow|robos|rowbo|row bo|rubo|robot|robots|rowboat|robe|roblox|rob|robbie|ruby|rubio)';
@@ -1341,7 +1468,7 @@ function startGoogleEars() {
 }
 async function startEars() {
   if (ears) return;
-  if (googleOk && !(PHONE && served)) { if (served) clipFor('Yeah?').catch(() => {}); ears = startGoogleEars(); return; }
+  if (googleEars()) { if (served) clipFor('Yeah?').catch(() => {}); ears = startGoogleEars(); return; }
   const me = ears = { stop() {} };
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); }
@@ -1350,7 +1477,20 @@ async function startEars() {
   if (ears !== me) return off();
   clipFor('Yeah?').catch(() => {});
   const ac = sound(), meter = ac.createAnalyser(), samples = new Float32Array(1024);
-  meter.fftSize = 1024; ac.createMediaStreamSource(stream).connect(meter);
+  meter.fftSize = 1024; const src = ac.createMediaStreamSource(stream); src.connect(meter);
+  // on-device hey robo: keep the last 16s at 16k so a clip can be checked right here, without uploading it
+  const tap = ac.createScriptProcessor(4096, 1, 1), sink = ac.createGain(), N = 16000 * 16, ring = new Float32Array(N), ratio = ac.sampleRate / 16000;
+  let total = 0, endAt = 0, pos = 0, voiceAt = 0;
+  sink.gain.value = 0; src.connect(tap); tap.connect(sink); sink.connect(ac.destination);
+  tap.onaudioprocess = e => {
+    const x = e.inputBuffer.getChannelData(0);
+    for (; pos < x.length; pos += ratio) { let a = 0, c = 0; for (let k = Math.floor(pos); k < Math.min(x.length, pos + ratio); k++) { a += x[k]; c++; } ring[total++ % N] = c ? a / c : 0; }
+    pos -= x.length; endAt = performance.now();
+  };
+  const clip = (t0, t1) => {
+    const i0 = Math.max(0, total - N, total - Math.round((endAt - t0) * 16)), i1 = Math.min(total, total - Math.round((endAt - t1) * 16));
+    const out = new Float32Array(Math.max(0, i1 - i0)); for (let i = i0; i < i1; i++) out[i - i0] = ring[i % N]; return out;
+  };
   let rec = null, began = 0, voiced = 0, lastVoice = 0, floor = .01, inFlight = 0;
   // keep the line to the cloud warm so each check doesn't start with a slow handshake (no ai, costs nothing)
   const warm = () => { if (onCloud() && !document.hidden) fetch(api('/api/tags')).catch(() => {}); };
@@ -1360,8 +1500,8 @@ async function startEars() {
   const timer = setInterval(() => {
     const now = performance.now();
     if (ac.state !== 'running') return hint('tap once so i can listen.');
-    if (thinking || listening || recognizer || document.hidden || (onCloud() && recharging())) { cutFrom = now; return drop(); }   // asleep: no hey robo checks either
-    if (talking) { drop(); return listenOver(now); }   // only waiting to be interrupted
+    if (thinking || listening || recognizer || document.hidden || (onCloud() && recharging() && !teaching)) { cutFrom = now; return drop(); }   // asleep: no hey robo checks either
+    if (talking && (!wakeVoice || now < armedUntil)) { drop(); return wakeVoice ? undefined : listenOver(now); }   // (with your trained voice it checks right here instead, even while he talks)   // only waiting to be interrupted
     if (inFlight > 1) return drop();   // two checks already going: wait (used to throw away everything while even one was going)
     meter.getFloatTimeDomainData(samples);
     const level = Math.sqrt(samples.reduce((a, v) => a + v * v, 0) / samples.length);
@@ -1372,14 +1512,26 @@ async function startEars() {
       const parts = [];
       rec = slim(); rec.parts = parts;
       rec.ondataavailable = e => parts.push(e.data);
-      rec.start(); began = now; voiced = 0;
+      rec.start(); began = now; voiced = 0; voiceAt = 0;
     }
-    if (voice) { voiced += 50; lastVoice = now; }
+    if (voice) { voiced += 50; lastVoice = now; if (!voiceAt) voiceAt = now; }
     if (!voiced && now - began > 2500) return drop();
     const armed = now < armedUntil;   // after "yeah?": give you time for the whole question
     if (voiced && (now - lastVoice > (armed ? 650 : 350) || now - began > (armed ? 12000 : 2600))) {   // waiting for his name: send it the moment you pause
       if (voiced < (onCloud() ? 350 : 250)) return drop();                        // a bump or a clap
-      if (onCloud() && !armed) {
+      if ((teaching || wakeVoice) && !armed) {
+        const audio = clip(voiceAt - 250, lastVoice + 200), long = lastVoice - voiceAt;
+        if (teaching) { drop(); if (!talking) teaching(audio, long); return; }
+        const sc = Wake.score(wakeVoice.t, Wake.features(audio));
+        if (!(sc < wakeVoice.limit)) return drop();                               // not his name: nothing leaves the device
+        if (talking) { drop(); if (!CUT.test(lastSaid)) { cutFrom = performance.now(); quiet(); wake(); armedUntil = performance.now() + 10000; say('Yeah?'); } return; }
+        if (long < wakeVoice.ms * 1.35 + 250) {   // just his name. keep recording: if you keep going it's the question, if not he says "yeah?"
+          const at = performance.now(); wake(); chime(); feel('curious', 1500); armedUntil = at + 10000; voiced = 0; began = at; lastYeah = at;
+          setTimeout(() => { if (ears === me && lastVoice < at + 100 && !thinking && !talking && performance.now() < armedUntil) say('Yeah?'); }, 900);
+          return;
+        }
+        armedUntil = performance.now() + 15000;                                    // "hey robo what time is it" in one go: write down the whole thing
+      } else if (onCloud() && !armed) {
         if (voiced >= 2500) return drop();                                        // nonstop talking the whole clip (tv, people chatting): not someone calling him
         sent = sent.filter(t => now - t < 60000);
         if (now < restUntil) return drop();                                       // noisy room: taking a break
@@ -1423,19 +1575,20 @@ async function startEars() {
     cut.start();
     setTimeout(() => { if (cut.state !== 'inactive') cut.stop(); }, 2600);
   }
-  me.stop = () => { clearInterval(timer); clearInterval(warmer); drop(); off(); };
+  me.stop = () => { clearInterval(timer); clearInterval(warmer); drop(); off(); tap.onaudioprocess = null; try { tap.disconnect(); sink.disconnect(); } catch (e) {} if (teaching) { teaching = null; $('hint').hidden = true; } };
 }
 function setEars(on) {
   try { localStorage.setItem('roboWake', on ? '1' : ''); } catch (e) {}
   tile($('heyrobo'), 'hey robo', on);
   $('on').hidden = !on;
-  if (on) return startEars();
+  if (on) { const p = startEars(); if (!wakeVoice && !googleEars() && window.AudioContext) p.then(() => { if (ears && !teaching) teachWake(); }); return p; }
   if (ears) ears.stop();
   ears = null; armedUntil = 0;
 }
 if ((served && navigator.mediaDevices && window.MediaRecorder) || googleOk) {
   $('heyrobo').hidden = false;
   $('heyrobo').addEventListener('click', () => setEars($('on').hidden));
+  if (!googleEars()) { $('wakevoice').hidden = false; $('wakevoice').addEventListener('click', () => { showSettings(false); if ($('on').hidden) setEars(true).then(() => { if (ears && !teaching) teachWake(); }); else teachWake(); }); }
   let was = ''; try { was = localStorage.getItem('roboWake'); } catch (e) {}
   if (was && !FACE_ONLY) setEars(true);
 }
@@ -1699,7 +1852,7 @@ const CHAT = [
   [/^(do you|can you) (sleep|dream)$/, ["Kind of! I chill out at night and wake up in the morning.", "Yeah, I take it easy from ten to seven."], 'sleepy'],
   [/^(are you|you're|you are) (smart|dumb|stupid)$/, ["Smart-ish. I get stuff wrong sometimes, so double check the big stuff.", "I try my best. I definitely mess up sometimes."], 'shy'],
   [/^((can you|do you) )?(dance|sing)( for me| a song)?$/, ["Not really, but I'll cheer you on while you do.", "Ha, my singing would clear the room. You go for it."], 'joy'],
-  [/^(how do you work|how were you made|what are you made of)$/, ["Your computer does the hearing, thinking and talking, and this screen is my face."], 'curious'],
+  [/^(how do you work|how were you made|what are you made of)$/, ["You talk, the cloud figures out what to say, and this screen is my face.", "My brain runs in the cloud. This screen is just my face."], 'curious'],
   [/^(good job|nice|well done|good robot|good boy|you're helpful|that's right|correct)$/, ["Thanks!", "Appreciate it!", "Glad that helped!"], 'joy'],
   [/^(sorry|my bad|i'm sorry)$/, ["No worries!", "It's all good!"], 'happy'],
   [/^(lol|haha|hahaha|lmao|that's funny)$/, ["Ha, glad that landed.", "Right?"], 'joy'],
@@ -1712,18 +1865,26 @@ const CHAT = [
   [/^(merry christmas|happy holidays|happy new year)$/, ["Merry Christmas to you too!", "Happy holidays!"], 'love'],
   [/\b(?:ai|a\.i|robots?|you|computers?)\b.{0,25}\btak(?:e|ing) over\b/, ["Not me, I'm busy keeping track of your timers.", "Nobody really knows. People are working hard to keep AI safe though.", "Take over the world? I can't even leave this tablet."], 'suspicious'],
   [/^(?:are you |do you )?(?:run(?:ning|s)?|live|work(?:ing)?|hosted|based)? ?(?:in|on|off) (?:the |a )?cloud$|^are you cloud ?based$|^(?:are you|do you work) offline$|^where (?:do you run|are you running|is your brain)$|^what (?:do you run on|are you running on)$/, ["Nope, I run on your own computer. I only go online for weather and searches.", "Everything runs on your PC. Weather and searches use the internet though."], 'excited'],
-  [/^(?:what|which) (?:ai|model|llm) (?:are you|do you use)(?: using)?$|^what(?:'s| is) your brain$/, ["I use a Llama model running on your computer."], 'curious'],
+  [/^(?:what|which) (?:ai|model|llm) (?:are you|do you use)(?: using)?$|^what(?:'s| is) your brain$/, ["A small Llama model, running in the cloud."], 'curious'],
   [/^(who|what) are you$|^tell me about yourself$|^introduce yourself$/, ["I'm Robo. I help with timers, weather, and whatever you're wondering about.", "I'm Robo! I hang out here and help you with stuff."], 'joy'],
   [/^(what's|what is) your name$|^(do you have|what do i call) (a name|you)$/, ["I'm Robo.", "It's Robo. Nice to meet you!"], 'happy'],
   [/^why\b.{0,30}\b(?:you|your name)\b.{0,25}\brob\w*$/, ["It's short for robot. Easy to say.", "I started out as Robo Dash, a dashboard with a face, and the name stuck.", "You can call me something else if you want. Robo just stuck."], 'joy'],
-  [/^(who|how) (made|built|created|programmed) you$|^who('s| is) your (creator|maker)$/, ["You did, with some help from Claude.", "You built me, with Claude helping out."], 'love'],
+  [/^(who|how) (made|built|created|programmed) you$|^who('s| is) your (creator|maker)$/, ["damonite made me.", "A person called damonite made me."], 'happy'],
+  [/^(who|what)( is|'s) damonite$/, ["The person who made me. They make stuff for old computers, flip phones and the web.", "That's who made me. One person, not a company."], 'happy'],
+  [/^(ok|okay|cool|alright|all right|got it|bet|nice one|sounds good|word|k)$/, ["Cool.", "Yep.", "Got it.", "Alright."], 'happy'],
+  [/^(how was your day|how's your day( going)?|how has your day been)$/, ["Pretty chill. Mostly blinking. How was yours?", "Good! Quiet day. What about you?"], 'happy'],
+  [/^(what's new|anything new|what's going on)$/, ["Not much over here. What's new with you?", "Same old, just hanging out. You?"], 'curious'],
+  [/^(i'm|i am|im) (not (good|great|ok|okay)|meh|okay|ok|alright|fine i guess)$/, ["Fair. Want to talk about it, or want a distraction?", "Got it. I'm here if you want to chat."], 'curious'],
+  [/^(do you know me|who am i)$/, ["You're the person I'm talking to right now. Tell me your name and I'll remember it.", "Not yet. Say: my name is, and then your name."], 'curious'],
+  [/^(what are you thinking about|what's on your mind)$/, ["Honestly, nothing much. It's pretty peaceful in here.", "Just wondering what you'll ask next."], 'curious'],
+  [/^(you're welcome|no problem|np)$/, ["Ha, thanks.", "Appreciate it."], 'happy'],
   [/^(hi|hello|hey|yo|howdy|hi there|hello there|hey there|sup)( rob\w*)?$/, ["Hey!", "Hi there!", "Hey, what's up?", "Oh hey!", "Hey, good to see you!"], 'joy'],
   [/^(how are you|how are you doing|how's it going|how do you feel|you good|are you ok|are you okay)( today)?$/, ["Pretty good! How about you?", "Doing good, thanks. You?", "Not bad! What's up with you?"], 'happy'],
   [/^(what's up|whats up|what are you doing|what you doing)$/, ["Not much, just hanging out. You?", "Just chilling. What's up?"], 'curious'],
   [/^(i'm|i am|im) (good|great|fine|doing good|doing great)$/, ["Nice, glad to hear it!", "Good!", "Love that."], 'excited'],
   [/^(thanks|thank you|thx)( so much| very much)?( rob\w*)?$/, ["You're welcome!", "Anytime!", "No problem!", "Of course!"], 'love'],
   [/^(bye|goodbye|see you|see ya|later)( later)?( rob\w*)?$/, ["See ya!", "Later!", "Bye! Talk soon."], 'happy'],
-  [/^how old are you$/, ["Pretty new, actually. You made me this year.", "Only a few days old, honestly."], 'shy'],
+  [/^how old are you$/, ["Pretty new, honestly.", "Not very old. I showed up in 2026."], 'shy'],
   [/^are you (a robot|robot|a real robot)$/, ["Yep! A little robot. I just live on a screen instead of having a metal body.", "Sort of. I'm a robot that lives on a screen instead of in a body.", "Yep, a screen robot. Your computer is my brain and this screen is my face."], 'happy'],
   [/^are you (real|alive|human|a person)$/, ["Not like you are. I'm a robot, so no heartbeat, but I'm happy to be here.", "Nope, I'm a robot, not a person. And honestly I like being a robot."], 'curious'],
   [/^(are you|you are|you're) (conscious|self aware|sentient|aware)$|^(do you know|do you realize) (you're|you are) a robot$/, ["I know I'm a robot, if that's what you mean. Whether that counts as aware is a big question, but I'm pretty chill about it.", "I know what I am: a little robot living on this screen. I don't think I'm conscious like you, and honestly that's fine."], 'curious'],
@@ -1744,7 +1905,7 @@ function command(said) {
   let s = said.toLowerCase().replace(/\ba\.m\.?/g, 'am').replace(/\bp\.m\.?/g, 'pm').replace(/[’]/g, "'")
     .replace(/(\d),(?=\d{3})/g, '$1').replace(/[?!,]+/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^(?:(?:hey|hi|ok|okay) )?(?:robo )?(?:(?:can|could|will) you )?(?:please )?/, '').replace(/ please$/, '');
-  s = s.replace(/^(?:(?:uh+|um+|so|well|yeah|yes|yep|yup|ok|okay|alright|and|but|also|hey|now|oh|please|can you|could you|will you) )+/, '').replace(/ (?:please|now|real quick|rn)$/, '');
+  s = s.replace(/^(?:(?:uh+|um+|so|well|yeah|yes|yep|yup|ok|okay|alright|and|but|also|hey|now|oh|please|can you|could you|will you) )+/, '').replace(/ (?:please|now|real quick|rn)$/, '').replace(/ (?:robo|robot|buddy|bro|dude)$/, '');   // "what time is it robo"
   if (!s) return null;
   if (game) { const g = play(s, digits(s)); if (g) return g; game = null; }
   const started = startGame(s);
@@ -1794,6 +1955,11 @@ function command(said) {
   if (/^(i'm|i am|im) (back|home)$|^(i'm|i am) here$/.test(s)) return done(withName(freshOne(['Welcome back!', 'Hey, you made it!', 'Yay, you are back!'])), 'joy');
   if (/^(mute|be quiet|shut up|mute yourself)$/.test(s)) { setMuted(true); return done("Okay, I'll stay quiet.", 'shy'); }
   if (/^(unmute( yourself)?|you can talk( now)?|speak up)$/.test(s)) { setMuted(false); return done('I can talk again!', 'joy'); }
+  if (/^(?:(?:learn|train|teach)(?: you)?(?: to know)? (?:my voice|hey robo|your name)|re-?train hey robo|teach hey robo)$/.test(s)) {
+    if (googleEars() || !$('wakevoice') || $('wakevoice').hidden) return done("I already hear hey robo fine on this one.", 'happy');
+    setTimeout(() => { if ($('on').hidden) setEars(true).then(() => { if (ears && !teaching) teachWake(); }); else teachWake(); }, 2600);
+    return done('Okay. Say hey robo three times when I ask.', 'curious');
+  }
   if (/^(say that again|repeat that|what did you say)$/.test(s)) return done(lastSaid || "I haven't said anything yet.", 'curious');
   if (/^(help|what can you do|what can i say)$/.test(s)) return done(HELP);
   // his looks
