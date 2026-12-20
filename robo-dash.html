@@ -839,8 +839,26 @@ function setVolume(v) {
   sound(); master.gain.value = volume;
   try { localStorage.setItem('roboVol', volume); } catch (e) {}
 }
-addEventListener('pointerdown', () => { try { sound(); } catch (e) {} });
-addEventListener('keydown', () => { try { sound(); } catch (e) {} });
+// iphones mute web audio (babble, his cloud voice) when the ring switch is on silent. telling safari this is "playback" audio fixes it,
+// and on older ios a silent looping <audio> does the same trick. both need a tap first
+let unmuted = false;
+function playThroughSilent() {
+  if (unmuted) return; unmuted = true;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  if (/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document && !navigator.audioSession) {
+    try {
+      const quiet = new Audio('data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQQAAAAAAAAA');
+      quiet.loop = true; quiet.setAttribute('playsinline', ''); quiet.play().catch(() => { unmuted = false; });
+    } catch (e) {}
+  }
+}
+// but "playback" can't use the mic: switch back to automatic whenever the mic starts (safari picks play-and-record then, which also ignores the switch)
+try {
+  const md = navigator.mediaDevices, gum = md && md.getUserMedia && md.getUserMedia.bind(md);
+  if (gum && navigator.audioSession) md.getUserMedia = c => { try { if (c && c.audio) navigator.audioSession.type = 'auto'; } catch (e) {} return gum(c); };
+} catch (e) {}
+addEventListener('pointerdown', () => { try { playThroughSilent(); sound(); } catch (e) {} });
+addEventListener('keydown', () => { try { playThroughSilent(); sound(); } catch (e) {} });
 let spoken = 0;   // goes up every time he's told to be quiet
 function hush() { spoken++; cap = null; babbleSyl = []; if (voiceOut) { voiceOut.disconnect(); voiceOut = null; } try { if (window.speechSynthesis && speechSynthesis.speaking) speechSynthesis.cancel(); } catch (e) {} }
 // real voice made by the pc. returns false if it can't, so he mumbles instead
