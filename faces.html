@@ -9,17 +9,23 @@
   iframe{width:100%;height:150px;border:0;display:block;background:#05090b;}
   @media(max-width:700px){.grid{grid-template-columns:repeat(3,1fr);}}
 </style></head><body>
-<h1>robo's faces</h1>
+<h1>robo's faces <label style="font-size:14px;font-weight:400;margin-left:14px;cursor:pointer"><input type="checkbox" id="tk"> talking</label></h1>
 <div class="grid" id="g"></div>
 <script>
   const MOODS = ["neutral","happy","joy","excited","love","wink","curious","surprised","shocked",
     "suspicious","thinking","bored","meh","sigh","yawn","sleepy","asleep","shy","sad","angry","dizzy","ouch","listening","laughing","confused","smug","determined","grateful"];
   const g = document.getElementById("g");
   const BASE = location.pathname.endsWith(".html") ? "robo-dash.html" : "/";   // local file or the live worker
-  for(const m of MOODS){
-    const c=document.createElement("div"); c.className="cell";
-    c.innerHTML='<iframe loading="lazy" src="'+BASE+'?face&mood='+m+'"></iframe><div class="cap">'+m+'</div>';
-    g.appendChild(c);
+  function build(){
+    g.innerHTML="";
+    const talk=document.getElementById("tk").checked?"&talk":"";
+    for(const m of MOODS){
+      const c=document.createElement("div"); c.className="cell";
+      c.innerHTML='<iframe loading="lazy" src="'+BASE+'?face'+talk+'&mood='+m+'"></iframe><div class="cap">'+m+'</div>';
+      g.appendChild(c);
+    }
   }
+  document.getElementById("tk").onchange=build;
+  build();
 </script>
 </body></html>
