@@ -5,6 +5,7 @@ const ICONS = __ICONS__;
 const KAI = __KAI__;          // the kaios app: /kai/index.html, app.js, manifest
 const KAIPICS = __KAIPICS__;  // its icons (+ landing page screenshots)
 const LANDING = __LANDING__;
+const FACES = __FACES__;     // /faces: every face he can make, for testing
 const NOTFOUND = __NOTFOUND__;   // 404.html: the page of blocks for links that go nowhere
 const EMBED_JS = __EMBED__;
 const KAO_BANNER = __KAOBANNER__;   // keepandroidopen.org's countdown banner (GPL-3.0), a copy so it can't change under us. take down after jan 1 2027
@@ -720,6 +721,7 @@ export default {
         catch (e) { return reply({ voice_problem: e.message }, 500); }
       }
       if (path === '/lite' || path === '/lite/') return Response.redirect(url.origin + '/basic', 301);   // robo lite was folded into robo basic
+      if (path === '/faces' || path === '/faces/') return new Response(FACES, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/about' || path === '/about/') return new Response(LANDING, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       // the vita app is too big to carry in the worker (3 MB limit), so it lives on the github release
       // too big to carry in the worker: they live on github releases, and the worker passes them through (no redirect, so FBI's QR install gets the file straight)
