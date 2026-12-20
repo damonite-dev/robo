@@ -23,7 +23,7 @@
   html.embed #hint { bottom: 70px; }
   :root { --robo: #6dffb0; --robo-22: #6dffb022; --robo-33: #6dffb033; --robo-40: #6dffb040; --robo-59: #6dffb059; --robo-66: #6dffb066; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: #05090b; color: #e8fff4; font-family: system-ui, sans-serif; height: 100vh; overflow: hidden; text-align: center; user-select: none; touch-action: none; }
+  body { background: #05090b; color: #e8fff4; font-family: system-ui, sans-serif; height: 100vh; overflow: hidden; text-align: center; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
   #face { position: fixed; inset: 0; width: 100%; height: 100%; transition: transform .6s; }
   #face.roll { animation: roll 1.2s ease-in-out; }
   #face.flipped { transform: rotate(180deg); }
@@ -111,6 +111,11 @@
   body.kai :focus { outline: 2px solid var(--robo); outline-offset: 2px; }
   body.kai #settings button:focus { outline: 3px solid var(--robo); outline-offset: 0; background: var(--robo-33); color: #fff; }
   body.kai #settings input:focus { outline: 3px solid var(--robo); outline-offset: 0; background: var(--robo-22); }
+  /* phones: a plain talk button, because holding on the screen is finicky */
+  #talk { position: fixed; z-index: 21; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); min-width: 132px; padding: 14px 28px; border: 1px solid var(--robo-59); border-radius: 30px; background: #05090b; color: var(--robo); font: inherit; font-size: 17px; letter-spacing: .08em; }
+  #talk.on { background: var(--robo); color: #05241a; border-color: var(--robo); }
+  body.hastalk #hint { bottom: 86px; } body.hastalk #jobs { bottom: 128px; } body.hastalk #ear { display: none; }
+  body.clean #talk { display: none; }
   #hint { position: fixed; bottom: 12px; left: 5%; width: 90%; font-size: 17px; opacity: .8; pointer-events: none; }
   /* ---- minimal look ---- */
   body { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace; color: #d9ffec; }
@@ -193,6 +198,7 @@
   <div id="coin" hidden><b></b></div>
   <div id="on" title="listening for hey robo" hidden></div>
   <div id="hint" hidden></div>
+  <button id="talk" type="button" hidden>talk</button>
   <div id="answer" hidden></div>
   <div id="curtain">
     <button id="mute" type="button" aria-label="Mute his voice">🔊</button>
@@ -518,6 +524,7 @@ function frame(t) {
   });
   $('bang').setAttribute('opacity', t - wokeAt < 900 ? 1 : 0);
   $('huh').setAttribute('opacity', name === 'confused' ? 1 : 0);
+  if (!$('talk').hidden) { const w = listening ? 'listening' : talking ? 'stop' : 'talk'; if ($('talk').textContent !== w) { $('talk').textContent = w; $('talk').classList.toggle('on', listening); } }
   $('huh').setAttribute('y', 60 + Math.sin(t / 300) * 4);
   $('ear').hidden = !(listening || t < armedUntil);
   drawCaption();
@@ -741,12 +748,12 @@ addEventListener('pointerdown', e => {
   drag = { x: e.clientX, y: e.clientY, from: pull, moved: false, lastX: e.clientX, dir: 0, turns: 0 };
   lookToward(e);
   drag.woke = wake();
-  if (!pull && !e.target.closest('#curtain')) holdTimer = setTimeout(() => { if (drag && !drag.moved) { drag.held = true; startListening(); } }, drag.woke ? 1200 : tapTalk ? 900 : 500);   // tap mode: a slow tap isn't a hold
+  if (!pull && !e.target.closest('#curtain')) holdTimer = setTimeout(() => { if (drag && !drag.moved) { drag.held = true; startListening(); } }, drag.woke ? 1200 : e.pointerType === 'touch' ? 550 : tapTalk ? 900 : 500);   // tap mode: a slow tap isn't a hold
 });
 addEventListener('pointermove', e => {
   if (!drag) return;
   const dy = e.clientY - drag.y;
-  if (Math.hypot(e.clientX - drag.x, dy) > 12) drag.moved = true;
+  if (Math.hypot(e.clientX - drag.x, dy) > (e.pointerType === 'touch' ? 26 : 12)) drag.moved = true;   // fingers wobble
   if (drag.held) return;
   if (drag.moved) clearTimeout(holdTimer);
   if (!FACE_ONLY && Math.abs(dy) > 12 && (dy > 0 || drag.from > 0)) { emotion = null; setPull(drag.from + dy / Math.max(180, curtain.offsetHeight)); }
@@ -1145,7 +1152,12 @@ try { aiHost = localStorage.getItem('roboAI2') ?? aiHost; } catch (e) {}
 if (served && !KAI) aiHost = location.hostname;
 $('host').value = aiHost;
 $('ask').hidden = !aiHost;
-if (EMBED) document.body.appendChild($('ask'));   // embedded: the type box sits under his face, no curtain to pull
+if (EMBED) document.body.appendChild($('ask'));
+// phones get a talk button: tap it to talk, tap again to stop. he stops by himself when you go quiet
+if (!FACE_ONLY && !KAI && !EMBED && matchMedia('(pointer: coarse)').matches) {
+  $('talk').hidden = false; document.body.classList.add('hastalk');
+  $('talk').addEventListener('click', () => { if (listening) stopListening(); else if (talking) quiet(); else startListening(true); });
+}   // embedded: the type box sits under his face, no curtain to pull
 let answerUntil = 0;
 let asked = '';   // what he thinks you said, shown above his answer
 function note(text, you) {
@@ -2594,8 +2606,14 @@ $('change').onclick = () => showSettings($('settings').hidden);
 async function stayAwake() { try { await navigator.wakeLock.request('screen'); } catch (e) {} }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { stayAwake(); updateWeather(); } });
 $('full').onclick = () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen().catch(() => {});
+  // iphones have no full screen for pages at all (ipads only have the webkit one), so never crash on it
+  const el = document.documentElement, on = document.fullscreenElement || document.webkitFullscreenElement;
+  const go = el.requestFullscreen || el.webkitRequestFullscreen, leave = document.exitFullscreen || document.webkitExitFullscreen;
+  try {
+    if (on && leave) leave.call(document);
+    else if (go) { const p = go.call(el); if (p && p.catch) p.catch(() => {}); }
+    else hint(/iphone|ipod/i.test(navigator.userAgent) ? 'iphones can\'t do full screen. tap share, then add to home screen' : 'full screen doesn\'t work here');
+  } catch (e) {}
   stayAwake();
 };
 addEventListener('online', updateWeather);
