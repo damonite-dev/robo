@@ -1081,9 +1081,49 @@ async function speak(text) {
   return true;
 }
 // babble voice: little made-up syllables for what he says (animal crossing style), made right here. free, no download
-let noiseBuf = null, babbleSyl = [];
+let noiseBuf = null, babbleSyl = [], letters = null, lettersLoading = null;
+// the letter sounds (animalese.js, MIT): one short real-voice sound per letter, sped up. sounds way less robotic than making them from scratch
+function loadLetters() {
+  if (letters || lettersLoading || !served) return lettersLoading;
+  lettersLoading = (async () => {
+    try {
+      const ac = sound(), r = await fetch(api('/babble.wav'));
+      if (!r.ok) throw new Error(r.status);
+      const all = await ac.decodeAudioData(await r.arrayBuffer()), n = Math.round(.15 * all.sampleRate), d = all.getChannelData(0);
+      letters = [...Array(26)].map((_, i) => { const b = ac.createBuffer(1, n, all.sampleRate); b.getChannelData(0).set(d.slice(i * n, i * n + n)); return b; });
+    } catch (e) { lettersLoading = null; }
+  })();
+  return lettersLoading;
+}
+function babbleLetters(text) {
+  const ac = sound(), out = ac.createGain(); out.gain.value = .9; out.connect(voiceBus()); voiceOut = out;
+  const toPerf = performance.now() - ac.currentTime * 1000, words = (text.match(/[a-z0-9']+[.,!?]*/gi) || []).slice(0, 40);
+  let at = ac.currentTime + .05;
+  babbleSyl = [];
+  const base = /!/.test(text) ? 1.55 : 1.45;   // a bit higher than the samples: small and cute
+  words.forEach((word, w) => {
+    let chars = word.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/\d/g, 'o').replace(/(.)\1+/g, '$1');
+    if (chars.length > 6) chars = chars.slice(0, 5) + chars.slice(-1);   // long words go by faster
+    const asking = /\?/.test(word), drift = 1 - w / Math.max(10, words.length) * .1;
+    [...chars].forEach((c, i) => {
+      const k = c.charCodeAt(0) - 97; if (k < 0 || k > 25) return;
+      const src = ac.createBufferSource(), env = ac.createGain(), len = .062;
+      src.buffer = letters[k];
+      const up = asking && i >= chars.length - 2 ? 1.25 + i / chars.length * .2 : 1;
+      src.playbackRate.value = base * drift * up * (.92 + Math.random() * .16);
+      env.gain.setValueAtTime(1, at); env.gain.setValueAtTime(1, at + len - .012); env.gain.linearRampToValueAtTime(0, at + len);
+      src.connect(env); env.connect(out); src.start(at); src.stop(at + len + .01);
+      if (/[aeiouy]/.test(c) || !i) babbleSyl.push([toPerf + at * 1000, toPerf + (at + len * 1.6) * 1000]);
+      at += len;
+    });
+    at += /[.!?]$/.test(word) ? .28 : /,$/.test(word) ? .16 : .05;
+  });
+  return (at - ac.currentTime) * 1000;
+}
 function babble(text) {
   hush();
+  if (letters) try { return babbleLetters(text); } catch (e) {}
+  loadLetters();
   try {
     const ac = sound();
     if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate * .2, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
@@ -1161,8 +1201,12 @@ function say(text, mood) {
   if (!served) return mumble();
   if (useBabble() && sound().state === 'running') {   // words show up as he babbles
     const you = $('answer').querySelector('small') ? $('answer').querySelector('small').textContent.replace(/^you: /, '') : '';
-    captionBegin(you, text); const ms = babble(text) || 1500; captionLine(text, ms / 800);
-    doneTimer = setTimeout(() => { talking = false; captionFinish(); }, ms);
+    const mine = spoken, go = () => {
+      if (spoken !== mine) return;   // something else talked meanwhile
+      const ms = babble(text) || 1500; captionBegin(you, text); captionLine(text, ms / 800);
+      doneTimer = setTimeout(() => { talking = false; captionFinish(); }, ms);
+    };
+    if (letters) go(); else Promise.race([loadLetters(), new Promise(ok => setTimeout(ok, 2500))]).then(go);   // first time: wait a sec for the letter sounds
     return;
   }
   talking = false;
@@ -2631,9 +2675,10 @@ function freeVoice() {
       || vs.find(v => /samantha|siri|premium|enhanced/i.test(v.name)) || null;   // only good ones. robotic old voices don't count
 }
 const useBabble = () => voicePick === 'babble';   // made-up syllables, free everywhere
+setTimeout(() => { if (useBabble()) loadLetters(); }, 1500);
 const useFree = () => onCloud() && !!freeVoice() && voicePick !== 'cloud' && !useBabble();   // free is the default whenever the device has a good voice
 function setVoicePick(pick) {
-  voicePick = pick; wasCloud = false; try { localStorage.setItem('roboVoice2', pick); localStorage.removeItem('roboVoice'); } catch (e) {}
+  voicePick = pick; wasCloud = false; if (pick === 'babble') loadLetters(); try { localStorage.setItem('roboVoice2', pick); localStorage.removeItem('roboVoice'); } catch (e) {}
   showVoiceTile();
 }
 function showVoiceTile() {
