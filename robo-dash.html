@@ -2595,8 +2595,29 @@ function weatherLook(t, target) {
 }
 
 // ---- buddy memory: things you tell him, kept on this device ----
-let facts = [];
-try { facts = JSON.parse(localStorage.getItem('roboFacts')) || []; } catch (e) {}
+let facts = [], birthday = null;   // birthday: { m: 0-11, d: 1-31 }
+try { facts = JSON.parse(localStorage.getItem('roboFacts')) || []; birthday = JSON.parse(localStorage.getItem('roboBday') || 'null'); } catch (e) {}
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+function parseDay(t) {   // "march 5th", "the 5th of march", "3/5" -> { m, d }
+  let m = t.match(new RegExp('\\b(' + MONTHS.join('|') + '|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\w* (\\d{1,2})'));
+  if (m) return { m: MONTHS.findIndex(x => x.startsWith(m[1].slice(0, 3))), d: +m[2] };
+  m = t.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)? of (' + MONTHS.join('|') + ')'));
+  if (m) return { m: MONTHS.indexOf(m[2]), d: +m[1] };
+  m = t.match(/\b(\d{1,2})\/(\d{1,2})\b/);
+  if (m && +m[1] <= 12) return { m: +m[1] - 1, d: +m[2] };
+  return null;
+}
+function daysToBirthday() {
+  if (!birthday) return null;
+  const today = new Date(dayStart(Date.now())); let d = new Date(today.getFullYear(), birthday.m, birthday.d);
+  if (d < today) d.setFullYear(d.getFullYear() + 1);
+  return Math.round((d - today) / 86400000);
+}
+const remember = (text, when = 0, kind = '') => {   // one fact per thing: saying it again updates it instead of piling up
+  const key = kind && text.split(' is ')[0];
+  facts = facts.filter(f => !(key && f.kind === kind && f.text.split(' is ')[0] === key));
+  facts.push({ text, when, at: Date.now(), kind }); saveFacts();
+};
 function saveFacts() { facts = facts.slice(-40); try { localStorage.setItem('roboFacts', JSON.stringify(facts)); } catch (e) {} }
 const dayStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
 function whenIn(s) {   // "tomorrow", "friday", "today" -> that day
@@ -2617,6 +2638,29 @@ const EVENT = /\b(test|exam|quiz|final|game|match|practice|appointment|dentist|d
 // returns a reply if this was something worth remembering
 function learn(s) {
   let m;
+  // birthday
+  if ((m = s.match(/^my (?:birthday|bday|b-day) is (?:on )?(.+)$/)) || (m = s.match(/^i was born on (.+)$/))) {
+    const day = parseDay(m[1]);
+    if (!day || day.m < 0 || day.d < 1 || day.d > 31) return reply("When's that? Say it like: my birthday is March 5th.", 'curious');
+    birthday = day; try { localStorage.setItem('roboBday', JSON.stringify(day)); } catch (e) {}
+    const left = daysToBirthday();
+    return reply(left === 0 ? 'Wait, that\'s today! Happy birthday!' : 'Got it, ' + MONTHS[day.m].replace(/^./, c => c.toUpperCase()) + ' ' + day.d + '. That\'s ' + plural(left, 'day') + ' away.', left === 0 ? 'love' : 'excited');
+  }
+  if (/^(?:how (?:many days|long) (?:until|till|til|to) my (?:birthday|bday)|when(?:'s| is) my (?:birthday|bday))$/.test(s)) {
+    if (!birthday) return reply("You haven't told me! Say: my birthday is, and then the date.", 'curious');
+    const left = daysToBirthday(), date = MONTHS[birthday.m].replace(/^./, c => c.toUpperCase()) + ' ' + birthday.d;
+    return reply(left === 0 ? "It's today! Happy birthday!" : /^when/.test(s) ? date + '. ' + plural(left, 'day') + ' to go.' : plural(left, 'day') + ' until your birthday.', left === 0 ? 'love' : 'excited');
+  }
+  if (/^forget my (?:birthday|bday)$/.test(s)) { birthday = null; try { localStorage.removeItem('roboBday'); } catch (e) {} return reply('Okay, forgotten.', 'happy'); }
+  // people and pets: "my dog's name is biscuit", "my best friend is sam", "my sister is called mia"
+  if ((m = s.match(/^my ((?:best |little |big |older |younger )?(?:friend|brother|sister|mom|dad|mother|father|grandma|grandpa|cousin|teacher|dog|cat|pet|fish|hamster|bird|bunny|rabbit|turtle|lizard|guinea pig))(?:'s name)? (?:is called|is named|is) ([a-z][a-z' -]{0,24})$/))) {
+    remember('my ' + m[1] + ' is ' + m[2], 0, 'who');
+    return reply(freshOne([m[2].replace(/\b\w/g, c => c.toUpperCase()) + ', got it.', 'Nice, I\'ll remember ' + m[2].replace(/\b\w/g, c => c.toUpperCase()) + '.']), 'happy');
+  }
+  // what you're up to lately: quietly remembered, the brain still answers
+  if (/^(?:i'm|i am) (?:working on|making|building|learning|practicing|saving up for|reading|watching|playing|trying to) .{3,60}$|^i (?:just )?(?:started|got|finished|joined|made|built|beat) .{3,60}$/.test(s) && !/\byou\b/.test(s)) {
+    remember(s); return null;
+  }
   if ((m = s.match(/^(?:remember|don't forget|note) (?:that )?(.{3,120})$/))) {
     const text = m[1], when = whenIn(text);
     facts.push({ text: dated(text, when), when, at: Date.now() }); saveFacts();
@@ -2632,16 +2676,21 @@ function learn(s) {
     return null;   // let the brain answer normally, he just quietly remembers
   }
   if (/^(what do you know about me|what do you remember( about me)?|tell me about me)$/.test(s)) {
-    const list = facts.slice(-6).map(f => toYou(f.text));
+    const list = facts.slice(-6).map(f => toYou(f.text)).concat(birthday ? ['your birthday is ' + MONTHS[birthday.m].replace(/^./, c => c.toUpperCase()) + ' ' + birthday.d] : []);
     return reply(list.length ? 'I know ' + (myName ? 'your name is ' + myName + ', and ' : '') + list.join(', ') + '.' : myName ? 'I know your name is ' + myName + '! Tell me more stuff and I\'ll remember it.' : 'Not much yet! Tell me stuff about you and I\'ll remember it.', 'curious');
   }
-  if (/^forget (everything|all of that|what you know about me)$/.test(s)) { facts = []; saveFacts(); return reply('Okay, wiped. Fresh start.', 'happy'); }
+  if (/^forget (everything|all of that|what you know about me)$/.test(s)) { facts = []; saveFacts(); birthday = null; try { localStorage.removeItem('roboBday'); } catch (e) {} return reply('Okay, wiped. Fresh start.', 'happy'); }
   if (/^forget (that|the last thing)$/.test(s)) { facts.pop(); saveFacts(); return reply('Forgotten.', 'happy'); }
   return null;
 }
 // something he might bring up on his own today, like "good luck on your test"
 function upcoming() {
-  const today = dayStart(Date.now()), f = facts.find(x => x.when === today && !x.said);
+  const today = dayStart(Date.now());
+  if (daysToBirthday() === 0) { const y = new Date().getFullYear(); if (birthday.said !== y) { birthday.said = y; try { localStorage.setItem('roboBday', JSON.stringify(birthday)); } catch (e) {} return ' Oh, and happy birthday!'; } }
+  // something you had in the last few days: ask how it went (once)
+  const past = facts.find(x => x.when && x.when < today && today - x.when <= 3 * 86400000 && !x.asked && EVENT.test(x.text));
+  if (past) { past.asked = true; saveFacts(); return ' How did your ' + past.text.match(EVENT)[0] + ' go?'; }
+  const f = facts.find(x => x.when === today && !x.said);
   if (!f) return '';
   f.said = true; saveFacts();
   const what = (f.text.match(EVENT) || [])[0];
@@ -2650,6 +2699,7 @@ function upcoming() {
 function factsForBrain() {
   const now = dayStart(Date.now());
   const list = facts.filter(f => !f.when || f.when >= now).slice(-15).map(f => toYou(f.text));
+  if (birthday) list.push("your birthday is " + MONTHS[birthday.m] + ' ' + birthday.d + (daysToBirthday() === 0 ? ' (that is today!)' : ''));
   return list.length ? ' Things the user told you (talk to them like a friend who remembers, and bring these up naturally when it fits): ' + list.join('; ') + '.' : '';
 }
 
