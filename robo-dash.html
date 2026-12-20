@@ -465,7 +465,7 @@ function frame(t) {
   } else if (!booted) { booted = true; $('all').setAttribute('opacity', 1); $('mouth').setAttribute('opacity', 1); }
   const target = { ...base, ...looks[name], x: look.x, y: look.y };
   if (boot < BOOT) Object.assign(target, bootShape(boot));
-  if (talking) target.mo = Math.abs(Math.sin(t / 85) * Math.sin(t / 230)) * 38;
+  if (talking || (FACE_ONLY && /[?&]talk\b/.test(location.search))) target.mo = Math.abs(Math.sin(t / 85) * Math.sin(t / 230)) * 38;
   if (name === 'laughing') target.oy = -Math.abs(Math.sin(t / 110)) * 10;
   if (thinking && name === 'thinking') {
     // look up at the thought, check the other side, then squeeze eyes: hmm...
@@ -501,7 +501,8 @@ function frame(t) {
   const hw = cur.mw / 2 * (1 - open * .25), corner = my - cur.mc / 2 * (1 - open);
   const inset = hw * 2 / 3 * (1 - open), bend = corner + (my + cur.mc * 1.2 - corner) * 2 / 3;
   // open mouth: the top edge flattens out into a straight line instead of sagging
-  const upper = (bend - cur.mo * .45) * (1 - open) + corner * open, lower = bend + cur.mo * .85;
+  const flat = Math.max(0, Math.min(1, cur.mo / 6));   // the moment it opens, the top lip goes straight (no crescent)
+  const upper = (bend - cur.mo * .45) * (1 - flat) + corner * flat, lower = bend + cur.mo * .85;
   $('mouth').setAttribute('d', `M${mx-hw} ${corner} C${mx-hw+inset} ${upper} ${mx+hw-inset} ${upper} ${mx+hw} ${corner} C${mx+hw-inset} ${lower} ${mx-hw+inset} ${lower} ${mx-hw} ${corner} Z`);
   const dots = $('dots');
   dots.setAttribute('opacity', thinking ? 1 : 0);
