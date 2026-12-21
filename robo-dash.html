@@ -617,7 +617,7 @@ async function record(tap) {
   const off = () => stream && stream.getTracks().forEach(t => t.stop());
   const quit = text => { off(); recognizer = null; listening = false; hint(text); };
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (e) { return quit(e.name === 'NotAllowedError' ? 'allow the microphone, then hold again.' : "couldn't start the mic."); }
+  catch (e) { return quit(e.name === 'NotAllowedError' ? 'allow the microphone, then try again.' : "couldn't start the mic (" + (e.name || e.message || 'unknown') + ')'); }
   if (mine.stopped) return quit('mic is ready. hold again to talk.');
   const parts = [];
   try {
@@ -726,7 +726,8 @@ function startListening(tap) {
   const go = () => { r.tap = tap; r.start(); recognizer = r; listening = true; chime(); $('hint').hidden = true; };
   try { go(); } catch (e) {
     // chrome sometimes needs a moment before the mic can start again
-    setTimeout(() => { try { go(); } catch (e2) { hint("couldn't start the mic."); } }, 350);
+    // still no: some browsers (iphone home screen apps) can't use built-in speech at all. record it ourselves instead
+    setTimeout(() => { try { go(); } catch (e2) { if (served) { noGoogle('start failed: ' + (e2.name || e2.message), false); startListening(tap); } else hint("couldn't start the mic (" + (e2.name || 'unknown') + ')'); } }, 350);
   }
 }
 function stopListening() {
