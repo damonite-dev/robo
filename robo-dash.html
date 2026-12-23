@@ -584,6 +584,7 @@ if (FACE_ONLY) addEventListener('message', e => {
   const d = e.data;
   if (e.origin !== location.origin || !d || !looks[d.feel]) return;
   if ((performance.now() - bootAt) / 1.75 < BOOT) { bootSkipped = true; bootAt = performance.now() - BOOT * 1.75; }
+  if (act) stopAct();   // drop whatever he was doing on his own, or it'd draw over the feeling
   feel(d.feel, Math.min(+d.ms || 1500, 8000));
 });
 const EMBED = /[?&]site=/.test(location.search);
