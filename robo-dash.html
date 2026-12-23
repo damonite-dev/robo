@@ -29,6 +29,9 @@
   #face.flipped { transform: rotate(180deg); }
   @keyframes roll { to { transform: rotate(360deg); } }
   /* asleep, recharging: a small card under him */
+  #lockedBack { position: fixed; z-index: 24; left: 50%; bottom: 60px; transform: translateX(-50%); padding: 10px 20px; border: 1px solid var(--robo-59); color: var(--robo); background: #05090b; font-size: 16px; text-decoration: none; white-space: nowrap; }
+  #lockedBack[hidden] { display: none; }
+  body.hastalk #lockedBack { bottom: 128px; }
   #recharge { position: fixed; z-index: 25; left: 50%; bottom: 7vh; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 1.6vmin;
               font: clamp(11px, 2.4vmin, 16px) ui-monospace, monospace; color: var(--robo); text-align: center; }
   #recharge span { opacity: .75; animation: blinky 2.4s ease-in-out infinite; }
@@ -193,6 +196,7 @@
     <button type="button" data-pick="free">▶ this device's voice<small>free and instant. sounds different on each device</small></button>
     <button type="button" id="voiceok">sounds good</button>
     <small>tap one to hear it. you can change it later in settings</small></div>
+  <a id="lockedBack" href="https://damonite.com/locked/" hidden>back to the room</a>
   <div id="recharge" hidden><span id="rechargeText">recharging</span><button id="notifyBtn" type="button">notify me</button></div>
   <div id="bootbar"><span>robo</span><i><b id="bootfill"></b></i><div id="bootline"><small id="bootmsg">waking up</small><em id="bootpct">0%</em></div></div>
   <div id="coin" hidden><b></b></div>
@@ -361,7 +365,14 @@ let awakeUntil = 0, wokeAt = -9999, listening = false, armedUntil = 0;
 let rechargeUntil = 0;
 try { rechargeUntil = +localStorage.getItem('roboRecharge') || 0; } catch (e) {}
 const recharging = () => Date.now() < rechargeUntil;
-const sleepyTime = () => recharging();
+// ...or because you're playing locked (damonite.com/locked), the escape room: it really puts him to sleep, here too,
+// and you have to yell to wake him up. it's one cookie on all of damonite.com: locked=step-code-start
+// (step 1 = he's asleep, 2 = he's up, 3-5 = the other numbers, 6 = out). damonite-site public/locked/state.js has the other half
+let lockedNow = null;
+const readLocked = () => { const m = document.cookie.match(/(?:^|;\s*)locked=([1-6])-(\d{4})-(\d+)/); return lockedNow = m ? { step: +m[1], code: m[2], start: +m[3] } : null; };
+if (!/[?&](mood|site)=/.test(location.search)) { readLocked(); setInterval(readLocked, 1500); }
+const lockedAsleep = () => !!lockedNow && lockedNow.step === 1;
+const sleepyTime = () => recharging() || lockedAsleep();
 const nightTime = () => { const h = new Date().getHours(); return h >= 22 || h < 7; };
 function feel(name, ms) { emotion = name; emotionUntil = performance.now() + ms; }
 // what face goes with what he's saying. just word-spotting, costs nothing
@@ -559,6 +570,7 @@ function slide(to) {
   })(start);
 }
 function wake() {
+  if (lockedAsleep()) { if (!FACE_ONLY) lockedTap(); return true; }   // escape room: a tap isn't enough
   if (recharging()) { feel('sleepy', 1500); hint('shh, recharging until ' + backAt() + ' 😴'); return true; }   // a tap just makes him stir
   if (!sleepyTime()) { if (performance.now() < awakeUntil) awakeUntil = performance.now() + 60000; return false; }
   wokeAt = performance.now(); awakeUntil = wokeAt + 60000; emotion = null; blinkStart = -1000; nextBlink = wokeAt + 1800;
@@ -689,6 +701,7 @@ function busy() {
 }
 function startListening(tap) {
   if (FACE_ONLY) return;
+  if (lockedAsleep()) return lockedEar();
   if (onCloud() && recharging()) return KAI ? askToNotify() : hint('recharging until ' + backAt() + ' 😴');   // no mic while he naps (kaios: ok key = notify me)
   if (served && (!googleOk || (PHONE && ears))) {
     { const why = busy(); if (why) return hint(why); }
@@ -749,7 +762,7 @@ addEventListener('pointermove', e => { if (!drag && e.pointerType === 'mouse') s
 document.addEventListener('pointerleave', () => followUntil = 0);
 addEventListener('blur', () => followUntil = 0);
 addEventListener('pointerdown', e => {
-  if (e.target.closest('input, button, #answer') || (pull && e.target.closest('#curtain') && curtain.scrollHeight > curtain.clientHeight)) return;
+  if (e.target.closest('input, button, #answer, #lockedBack') || (pull && e.target.closest('#curtain') && curtain.scrollHeight > curtain.clientHeight)) return;
   cancelAnimationFrame(anim);
   drag = { x: e.clientX, y: e.clientY, from: pull, moved: false, lastX: e.clientX, dir: 0, turns: 0 };
   lookToward(e);
@@ -1215,6 +1228,7 @@ onSend('brain', async e => {
   }
 });
 async function askAI(question) {
+  if (lockedAsleep()) { feel('sleepy', 1500); return hint('he can\'t hear typing. he\'s asleep.'); }
   lastActive = performance.now();
   asked = question;
   const quick = command(question);
@@ -1410,6 +1424,7 @@ const HEY = new RegExp('^\\W*(?:(?:hey|hay|hi|hey there|okay|ok|yo)\\W+' + NAME 
 const CUT = new RegExp('\\b(?:hey|hay|hi|okay|ok|yo)\\W+' + NAME + '\\b', 'i');
 let ears = null, lastYeah = -9999;
 function heard(text) {
+  if (lockedAsleep()) return;   // out cold (the yelling meter wakes him, not words)
   if (ringing && /\bsnooze\b/i.test(text)) return snooze();
   if (ringing && /\b(stop|okay|ok|i'm up|off)\b/i.test(text)) return quiet();
   const called = text.match(HEY);
@@ -1420,6 +1435,70 @@ function heard(text) {
   chime();
   if (!q) { armedUntil = performance.now() + 10000; lastYeah = performance.now(); return say('Yeah?'); }
   armedUntil = 0; showSettings(false); slide(0); askAI(q);
+}
+// ---- locked, the escape room: yell to wake him up. no ai, and the sound never leaves the device ----
+let lockedMic = null, lockedTaps = 0, lockedNoMic = false;
+function lockedTap() {
+  lockedTaps++;
+  feel('sleepy', 900);
+  if (lockedTaps >= 25) return lockedUp();   // no mic, or can't yell right now: poking him forever works too
+  if (lockedNoMic) return hint(lockedTaps > 12 ? 'he\'s starting to feel that. keep poking.' : 'no mic, so poke him. a lot.');
+  if (lockedMic) return hint(freshOne(['that\'s not going to do it. YELL.', 'he\'s not a light sleeper. louder.', 'poking him isn\'t working. yell at him.']));
+  lockedEar();
+}
+async function lockedEar() {
+  if (lockedMic) return hint('yell at him. seriously.');
+  const mine = lockedMic = { stop() { clearInterval(this.timer); if (this.stream) this.stream.getTracks().forEach(t => t.stop()); if (ears && ears.google) ears.resume(); if (lockedMic === this) lockedMic = null; } };
+  if (ears && ears.google) ears.pause();
+  try {
+    if (!navigator.mediaDevices) throw 0;
+    mine.stream = await navigator.mediaDevices.getUserMedia({ audio: { autoGainControl: false, noiseSuppression: false, echoCancellation: false } });
+  } catch (e) { mine.stop(); lockedNoMic = true; return hint('no mic, so poke him. a lot.'); }
+  if (!lockedAsleep() || document.hidden) return mine.stop();
+  const ac = sound(), meter = ac.createAnalyser(), samples = new Float32Array(1024), t0 = performance.now();
+  meter.fftSize = 1024; ac.createMediaStreamSource(mine.stream).connect(meter);
+  let floor = .01, loud = 0, stirred = 0;
+  hint('now yell WAKE UP', 9000);
+  mine.timer = setInterval(() => {
+    const now = performance.now();
+    if (!lockedAsleep() || document.hidden) return mine.stop();
+    if (now - t0 > 30000) { mine.stop(); return hint('still asleep. tap him and try again.'); }
+    meter.getFloatTimeDomainData(samples);
+    const level = Math.sqrt(samples.reduce((a, v) => a + v * v, 0) / samples.length);
+    // how loud counts as yelling. it gets easier the longer you try, some mics are really quiet
+    const need = Math.max(floor * 4, .16 * Math.pow(.8, (now - t0) / 4000), .03);
+    if (now - t0 < 400) { floor += (level - floor) * .3; return; }   // the click of the mic turning on
+    if (level > need) { if (++loud >= 5) { mine.stop(); lockedUp(); } return; }
+    loud = Math.max(0, loud - .5);
+    if (level > need * .35 && level > floor * 2.5 && now - stirred > 2500) {
+      stirred = now; feel('annoyed', 900);
+      hint(freshOne(['he mumbled something. louder!', 'he said five more minutes. LOUDER.', 'he rolled over. come on, really yell.']), 5000);
+    }
+    floor += (level - floor) * (level > floor * 3 ? .002 : .05);
+  }, 60);
+}
+function lockedUp() {
+  if (lockedMic) lockedMic.stop();
+  readLocked();
+  if (!lockedAsleep()) return;
+  lockedNow.step = 2; lockedTaps = 0;
+  document.cookie = 'locked=2-' + lockedNow.code + '-' + lockedNow.start + '; Path=/; Max-Age=604800; SameSite=Lax' + (/(^|\.)damonite\.com$/.test(location.hostname) ? '; Domain=damonite.com' : '') + (location.protocol === 'https:' ? '; Secure' : '');
+  wokeAt = performance.now(); awakeUntil = wokeAt + 60000; emotion = null; $('hint').hidden = true;
+  setTimeout(() => { say('Whoa! Okay, okay, I\'m up! The first number is ' + lockedNow.code[0] + '.', 'surprised'); $('lockedBack').hidden = false; }, 1100);
+}
+// "what's the number", "hint", "i'm stuck": only while you're playing
+function lockedHelp(s) {
+  const g = readLocked();
+  if (!g || g.step < 2) return null;
+  const back = r => { $('lockedBack').hidden = false; return r; };
+  if (/\b(first|door|robo'?s?|your) (number|code)\b|\b(what's|what is|what was|say|tell me|repeat|forgot) (the|that) (number|code)\b|^(the )?(number|code)$/.test(s))
+    return back(reply('The first number is ' + g.code[0] + '.', 'happy'));
+  if (!/^(a |another |the )?hint$|\b(give me|need|want|got) (a|another|any) hint\b|\bi'?m stuck\b|\b(escape room|locked room|locked in|the locker|your locker)\b/.test(s)) return null;
+  if (g.step === 6) return reply('You already got out! I slept through half of it.', 'laughing');
+  return back(reply(['The door has a keypad. Type in the number I told you.',
+    'My locker is on Pumice, but it won\'t open on this device. Go find another one, like a phone or an old Wii.',
+    'That number only shows when the website is down. No wifi, no website.',
+    'Go to nothing clicker and don\'t touch anything for 30 seconds. I\'m great at that one.'][g.step - 2], 'wink'));
 }
 // loud noise (door slam, someone yelling, music kicking in): he perks up and looks around
 let noiseQuietUntil = 0;
@@ -1520,7 +1599,7 @@ async function startEars() {
   const timer = setInterval(() => {
     const now = performance.now();
     if (ac.state !== 'running') return hint('tap once so i can listen.');
-    if (thinking || listening || recognizer || document.hidden || (onCloud() && recharging() && !teaching)) { cutFrom = now; return drop(); }   // asleep: no hey robo checks either
+    if (thinking || listening || recognizer || document.hidden || (onCloud() && recharging() && !teaching) || lockedAsleep()) { cutFrom = now; return drop(); }   // asleep: no hey robo checks either
     if (talking && (!wakeVoice || now < armedUntil)) { drop(); return wakeVoice ? undefined : listenOver(now); }   // (with your trained voice it checks right here instead, even while he talks)   // only waiting to be interrupted
     if (inFlight > 1) return drop();   // two checks already going: wait (used to throw away everything while even one was going)
     meter.getFloatTimeDomainData(samples);
@@ -1946,6 +2025,8 @@ function command(said) {
     .replace(/^(?:(?:hey|hi|ok|okay) )?(?:robo )?(?:(?:can|could|will) you )?(?:please )?/, '').replace(/ please$/, '');
   s = s.replace(/^(?:(?:uh+|um+|so|well|yeah|yes|yep|yup|ok|okay|alright|and|but|also|hey|now|oh|please|can you|could you|will you) )+/, '').replace(/ (?:please|now|real quick|rn)$/, '').replace(/ (?:robo|buddy|bro|dude)$/, '');   // "what time is it robo"
   if (!s) return null;
+  const room = lockedHelp(s);
+  if (room) return room;
   if (game) { const g = play(s, digits(s)); if (g) return g; game = null; }
   const started = startGame(s);
   if (started) return started;
@@ -2951,7 +3032,7 @@ async function startUp() {
   try { seen = !!localStorage.getItem('roboLoaded'); } catch (e) {}
   if (FACE_ONLY) { $('bootbar').remove(); if (!bootSkipped) bootAt = performance.now(); checkTired(); return; }   // no loading bar, no voice, no weather
   if (seen) {
-    $('bootbar').remove(); bootAt = performance.now();
+    $('bootbar').remove(); bootAt = performance.now() - (lockedAsleep() ? BOOT * 1.75 : 0);   // (locked put him to sleep: he's just asleep, no power-on)
     if (served && !useFree()) clipFor('Yeah?').catch(() => {});
     updateWeather(); checkTired();
     return;
