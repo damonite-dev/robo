@@ -136,10 +136,11 @@
       else if (then) then();
     }, ms - 50);
   }
-  function wobble(now) {                          // every frame: add up how much he's been spun and flung
+  function wobble(now, dt) {                      // every frame: add up how much he's been spun and flung
     if (!faceBody) return;
     var spin = Math.abs(faceBody.angularVelocity), speed = faceBody.speed;
-    woozy = woozy * 0.993 + spin + (speed > 6 ? speed / 120 : 0);
+    var f = dt / (1000 / 60);                     // same dizziness on any screen speed
+    woozy = woozy * Math.pow(0.993, f) + (spin + (speed > 6 ? speed / 120 : 0)) * f;
     if (woozy > 16 && now > dizzyUntil) {         // about two and a half spins, or a lot of throwing, in a few seconds
       dizzyUntil = now + 4000;
       woozy = 0;
@@ -154,9 +155,11 @@
   function bumped(e) {
     if (!faceBody) return;
     var now = performance.now();
+    // mid-step, matter's speeds are per frame, so a fast screen (120hz+) makes every hit look soft. count them as 60hz
+    var perStep = 1000 / 60 / engine.timing.lastDelta;
     e.pairs.forEach(function (p) {
       if (p.bodyA !== faceBody && p.bodyB !== faceBody) return;
-      var a = p.bodyA.velocity, b = p.bodyB.velocity, hit = Math.hypot(a.x - b.x, a.y - b.y);
+      var a = p.bodyA.velocity, b = p.bodyB.velocity, hit = Math.hypot(a.x - b.x, a.y - b.y) * perStep;
       if (hit < 2.5 || now - startledAt < 500) return;                       // don't flicker
       startledAt = now;
       if (hit < 9) return wince(800);                                        // a landing or a knock: wince
@@ -201,7 +204,7 @@
   function frame(t) {
     var dt = Math.min(t - (last || t), 32);
     last = t;
-    if (dt > 0) { E.update(engine, dt); wobble(t); }
+    if (dt > 0) { E.update(engine, dt); wobble(t, dt); }
     draw();
     requestAnimationFrame(frame);
   }
