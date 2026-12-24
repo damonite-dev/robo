@@ -18,7 +18,7 @@ basicpics = {f.stem: base64.b64encode(f.read_bytes()).decode() for f in sorted(P
 assert src.count('__BASICPICS__') == 1; src = src.replace('__BASICPICS__', json.dumps(basicpics))
 
 # the kaios app, served from the worker (/kai/), so updating the worker updates the kaios app. no more zip uploads
-CLOUD = 'https://robo.damonite.com'   # was robo.damianthegenius.workers.dev until the robo worker got blocked (dec 14 2026)
+CLOUD = 'https://robo.damonite.com'   # was a workers.dev address until the robo worker got blocked (dec 14 2026)
 subprocess.run([sys.executable, 'build_kaios.py', CLOUD], check=True, capture_output=True)
 Path('robo-kaios-cloud.zip').write_bytes(Path('robo-kaios.zip').read_bytes())
 kai = Path('kaios')
