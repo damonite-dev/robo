@@ -9,7 +9,7 @@ const FACES = __FACES__;     // /faces: every face he can make, for testing
 const NOTFOUND = __NOTFOUND__;   // 404.html: the page of blocks for links that go nowhere
 const EMBED_JS = __EMBED__;
 const KAO_BANNER = __KAOBANNER__;   // keepandroidopen.org's countdown banner (GPL-3.0), a copy so it can't change under us. take down after jan 1 2027
-const M5 = __M5__;            // robo for the m5stack sticks3: { build, pet, page }. the .bin itself comes from github, it's too big for the worker
+const M5 = __M5__;            // robo for the m5stack sticks3: { build }. the .bin itself comes from github, it's too big for the worker
 const TV = __TV__;            // tv remote codes by brand, for devices that can send infrared (m5stick/tv_codes.py makes them)
 const TERMS = __TERMS__;   // terms.html: terms of use (alexa's store listing links it)   // embed.js: put robo on any website
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
@@ -787,11 +787,10 @@ async function alexa(request, env, ctx, url) {
 
 // ---------- the door ----------
 // the sticks3 .bin. github sometimes says no to cloudflare (too many people asking from there), so there's a second place to get it, and a copy is kept
-async function m5bin(ctx, name = 'robo') {
-  const build = name === 'pet' ? M5.pet : M5.build;
-  const key = new Request('https://robo-m5.cache/' + (name === 'pet' ? 'pet-' : '') + build), hit = await caches.default.match(key);
+async function m5bin(ctx) {
+  const key = new Request('https://robo-m5.cache/' + M5.build), hit = await caches.default.match(key);
   if (hit) return hit.arrayBuffer();
-  const file = `m5stick/${name}-${build}.bin`;
+  const file = `m5stick/robo-${M5.build}.bin`;
   for (const u of [`https://raw.githubusercontent.com/damonite-dev/robo/main/${file}`, `https://cdn.jsdelivr.net/gh/damonite-dev/robo@main/${file}`]) {
     try {
       const r = await fetch(u, { headers: { 'User-Agent': 'robo' } });
@@ -861,20 +860,17 @@ export default {
         if (r.headers.get('Content-Length')) h['Content-Length'] = r.headers.get('Content-Length');   // FBI shows progress with it
         return new Response(r.body, { headers: h });
       }
-      // robo for the m5stack sticks3: the page that installs him over usb, and the newest build (he checks it when he turns on)
-      if (path === '/m5stick' || path === '/m5stick/') return new Response(M5.page, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
+      // robo for the m5stack sticks3: the newest build (he checks it when he turns on, and updates himself). putting him on a new stick: m5stick/README.md
       if (path === '/m5stick/version') return new Response(String(M5.build), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } });
       if (path === '/m5stick/tv') {   // one remote, for the stick's own buttons: a line each, like "power=NEC 4 8"
         const brand = url.searchParams.get('brand') || '', keys = Object.hasOwn(TV, brand) && TV[brand][parseInt(url.searchParams.get('set'), 10) || 0];
         return keys ? new Response(Object.entries(keys).map(([k, c]) => k + '=' + c + '\n').join(''), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } }) : new Response('no such remote', { status: 404 });
       }
-      if (path === '/m5stick/pet/version') return new Response(String(M5.pet), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } });
-      if (path === '/m5stick/robo-full.bin' || path === '/m5stick/pet-full.bin' || path === '/m5stick/robo.bin') {
-        const all = await m5bin(ctx, path.includes('pet') ? 'pet' : 'robo');
+      if (path === '/m5stick/robo.bin') {
+        const all = await m5bin(ctx);
         if (!all) return new Response('not up yet', { status: 503 });
-        // full = everything, for a new stick. robo.bin = just the app (it starts at 0x10000), for updating one that already has him
-        const full = path !== '/m5stick/robo.bin', out = full ? all : all.slice(0x10000);
-        return new Response(out, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(out.byteLength), 'Content-Disposition': `attachment; filename="${full ? 'robo-full.bin' : 'robo.bin'}"`, 'Cache-Control': 'no-cache' } });
+        const out = all.slice(0x10000);   // just the app, that's all he needs to update himself
+        return new Response(out, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(out.byteLength), 'Content-Disposition': `attachment; filename="robo.bin"`, 'Cache-Control': 'no-cache' } });
       }
       if (path === '/android/robo.apk') return APK ? new Response(fromB64(APK), { headers: { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="robo.apk"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
       if (path === '/pd/robo-playdate.zip') return PDZIP ? new Response(fromB64(PDZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-playdate.zip"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
