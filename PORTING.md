@@ -100,6 +100,7 @@ curl -X POST https://robo.damonite.com/ask -H "Content-Type: audio/wav" -H "X-Ro
 | modded 3DS | C, libctru + citro2d | `3ds/` |
 | modded Switch | homebrew, libnx | `switch/` |
 | PS Vita | VitaSDK + vita2d | `vita/` |
+| M5Stack StickS3 | Arduino C++, M5Unified | `m5stick/` |
 | Windows | native | `windows/` |
 | Android | apk | `android/` |
 | any terminal (Windows, Linux, Cherrystone) | Python, ascii face, type to talk | `cli/` |
