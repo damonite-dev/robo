@@ -8,7 +8,7 @@ to put him on a stick, open [robo.damonite.com/m5stick](https://robo.damonite.co
 |---|---|
 | big button, hold | talk, let go when you're done |
 | big button, quick press | poke him |
-| side button | menu (next thing). the big button changes it |
+| side button | menu (next thing). the big button picks it. colors, eyes and the rest are on his page |
 | side button, hold | wifi setup |
 | power button | on. two quick presses = off |
 | move or push him | his eyes go that way |
@@ -40,10 +40,11 @@ on his page, set "your remote" to "one i teach him". pick a button there, point 
 
 same thing under "other remotes" on his page: name it ("fan"), name a button ("power"), press it on the real one. then say "turn on the fan" or "press speed on the fan twice". air conditioner remotes usually send too much at once for him to copy.
 
-## while he's plugged in
+## hey robo and the clock
 
-- **hey robo:** pick "hey robo: teach" in his menu and say it 3 times. after that, "hey robo, what time is it" works without the button. he learns your voice on the stick, and nothing gets sent unless you said his name and then something.
-- **clock:** when it's quiet he shows the time, and the weather if you set your city on his page.
+- **hey robo:** pick "hey robo: teach" in his menu and say it 3 times with a little break in between. after that, "hey robo, what time is it" works without the button, on battery too. that uses more battery, so you can set it to only listen while he's plugged in. he learns your voice on the stick, and nothing gets sent unless you said his name and then something.
+- **clock mode:** say "go into clock mode" and the clock takes the whole screen. tap the big button or say "leave clock mode" to get him back. set your city on his page and he shows the weather too.
+- **battery:** the little picture in the corner. he warns you at 20%, 10% and 5%.
 
 ## building
 

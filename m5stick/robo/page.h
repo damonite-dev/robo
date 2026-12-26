@@ -25,10 +25,11 @@ input[type=range],input[type=checkbox]{accent-color:var(--c)}input[type=checkbox
 <label class="row">eyes<select id="eyes"><option value="0">classic<option value="1">round<option value="2">tall<option value="3">wide<option value="4">pixel</select></label>
 <label class="row">just his face, no hints<input type="checkbox" id="clean"></label>
 <label class="row">flip the screen<input type="checkbox" id="flip"></label>
-<h2>while he's plugged in</h2>
+<h2>hey robo and the clock</h2>
 <label class="row">hey robo<input type="checkbox" id="hey"></label>
 <p id="heynote"></p><button id="learnme">teach him your voice</button>
-<label class="row">clock<input type="checkbox" id="clock"></label>
+<label class="row">hey robo on battery too<input type="checkbox" id="heybat"></label>
+<label class="row">clock mode (the whole screen)<input type="checkbox" id="big"></label>
 <div class="row"><label for="city">weather</label><form id="cf"><input type="text" id="city" maxlength="40" autocomplete="off" placeholder="your city"><button>set</button></form></div>
 <h2>tv</h2>
 <label class="row">your remote<select id="brand"><option value="">not set<option value="mine">one i teach him</select></label>
@@ -51,18 +52,18 @@ function tell(k,v){return post('/do',k+'='+v).then(function(r){if(r.code==401)re
 function draw(b){for(var i=0,o=0;i+2<b.length;i+=3){var c=b[i+1]<<8|b[i+2],r=c>>11,e=c>>5&63,l=c&31,v=c==0x41?0xff0b0905:(255<<24|(l<<3|l>>2)<<16|(e<<2|e>>4)<<8|(r<<3|r>>2))>>>0;px.fill(v,o,o+=b[i])}g.putImageData(img,0,0)}
 function show(s){
   var before=now;now=s;var q=function(id,v){var e=$(id);if(document.activeElement!==e||e.type=='checkbox')e.type=='checkbox'?e.checked=!!v:e.value=v};
-  q('voice',s.voice);q('volume',s.volume);q('bright',s.bright);q('eyes',s.eyes);q('clean',s.clean);q('flip',s.flip);q('brand',s.tv);q('hey',s.hey);q('clock',s.clock);q('city',s.city);
+  q('voice',s.voice);q('volume',s.volume);q('bright',s.bright);q('eyes',s.eyes);q('clean',s.clean);q('flip',s.flip);q('brand',s.tv);q('hey',s.hey);q('heybat',s.heybat);q('big',s.big);q('city',s.city);
   [].forEach.call($('color').children,function(b,i){b.setAttribute('aria-pressed',i==s.color)});
   document.documentElement.style.setProperty('--c',COLORS[s.color].split(' ')[1]);
   var mine=s.tv=='mine',has=function(k){return s.keys.indexOf(' '+k+' ')>=0};if(!mine)teaching=false;else if(!before||before.tv!='mine')teaching=s.keys.trim()=='';
   $('teach').checked=teaching;$('teachrow').hidden=!mine;$('remote').hidden=!s.tv;
   [].forEach.call($('keys').children,function(b,i){var r=i-i%3,row=KEYS.slice(r,r+3).some(function(k){return has(k[0])});b.hidden=!teaching&&!row;b.style.visibility=teaching||has(b.name)?'':'hidden';b.disabled=teaching&&!!s.learn;b.className=teaching&&s.learn==b.name?'on':teaching&&has(b.name)?'has':''});
   $('which').textContent=teaching?(s.learn?'he\'s watching. point your remote at him from about a foot away and press it.':'pick a button here, then press the same one on your remote. outlined ones he knows.'):mine&&s.keys.trim()==''?'he doesn\'t know any buttons yet.':'point him at the tv. '+(s.of>1?'nothing happening? this is remote '+(s.set+1)+' of '+s.of+'.':'');$('next').hidden=s.of<2;
-  $('heynote').textContent=s.teach?'he\'s listening. say "hey robo", '+s.teach+' of 3.':s.heyok?'say "hey robo", then ask. no button needed. he only knows your voice.':'say it 3 times and he learns your voice. it stays on the stick.';
+  $('heynote').textContent=s.teach?'he\'s listening. say "hey robo" 3 times, with a little break in between.':s.heyok?'say "hey robo", then ask. no button needed. he only knows your voice.':'say it 3 times and he learns your voice. it stays on the stick.';
   $('learnme').textContent=s.heyok?'teach him again':'teach him your voice';$('learnme').disabled=!!s.teach;
   $('tnote').textContent=s.learn.indexOf('/')>0?'he\'s watching. point the remote at him from about a foot away and press '+s.learn.split('/')[1]+'.':'fan, lights, anything with a remote that blinks infrared. name it, name a button, then press that button on the real one. after that, "turn on the fan" works too.';
   if(s.things+'|'+gone!==drawn){drawn=s.things+'|'+gone;things(s.things?s.things.split(';'):[])}
-  $('about').textContent=(s.bat<0?'':'battery '+s.bat+'%'+(s.charging?', charging':'')+'. ')+(s.plugged?'':'he turns off after 10 minutes alone when he isn\'t plugged in. ')+'version '+s.build+'.';
+  $('about').textContent=(s.bat<0?'':'battery '+s.bat+'%'+(s.charging?', charging':'')+'. ')+(s.plugged?'':s.big?'':'he turns off after '+(s.hey&&s.heybat?30:10)+' minutes alone when he isn\'t plugged in. ')+'version '+s.build+'.';
 }
 function watch(){
   clearTimeout(again);if(stop)stop.abort();
@@ -105,7 +106,7 @@ $('learnme').onclick=function(){tell('learnme','1')};
 COLORS.forEach(function(c,i){var b=document.createElement('button');c=c.split(' ');b.style.background=c[1];b.setAttribute('aria-label',c[0]);b.onclick=function(){tell('color',i)};$('color').appendChild(b)});
 KEYS.forEach(function(k){var b=document.createElement('button');b.name=k[0];b.textContent=k[1];b.onclick=function(){tell(teaching?'teach':'key',k[0])};$('keys').appendChild(b)});
 BRANDS.forEach(function(b){var o=document.createElement('option');o.value=b[0];o.textContent=b[0].replace(/([a-z])([A-Z])/g,'$1 $2');$('brand').appendChild(o)});
-['voice','clean','flip','hey','clock'].forEach(function(k){$(k).onchange=function(){tell(k,+this.checked)}});
+['voice','clean','flip','hey','heybat','big'].forEach(function(k){$(k).onchange=function(){tell(k,+this.checked)}});
 ['volume','bright','eyes'].forEach(function(k){$(k).onchange=function(){tell(k,this.value)}});
 $('brand').onchange=function(){var v=this.value,b=BRANDS.filter(function(x){return x[0]==v})[0];this.blur();tell('brand',b?b[0]+',0,'+b[1]:v)};
 $('teach').onchange=function(){teaching=this.checked;show(now)};
