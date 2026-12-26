@@ -2,7 +2,22 @@
 
 his face on the little screen, your voice in, his voice out.
 
-to put him on a stick, open [robo.damonite.com/m5stick](https://robo.damonite.com/m5stick) in chrome on a computer or an android phone or tablet. he asks for your wifi on the first start, and keeps it when you put a new version on him: scan the code on his screen with your phone. 2.4 GHz wifi only.
+## putting him on a stick
+
+get this repo, plug the stick into a computer, then:
+
+```
+pip install esptool
+python m5stick/flash.py
+```
+
+that puts the newest build on and keeps the wifi and settings he already has. if it can't connect, hold the power button while he's plugged in until the green light blinks, then try again.
+
+using your own flasher? the file is `robo-<number>.bin` in [this folder](https://github.com/damonite-dev/robo/tree/main/m5stick), and it goes at 0x0. that way resets his settings, but he keeps a spare copy of your wifi.
+
+on the first start he asks for your wifi: scan the code on his screen with your phone. 2.4 GHz only.
+
+## buttons
 
 | button | what it does |
 |---|---|

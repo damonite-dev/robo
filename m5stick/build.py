@@ -1,8 +1,8 @@
 # builds robo (or the stick pet: build.py pet) for the m5stack sticks3. needs arduino-cli on PATH (or ARDUINO_CLI=path) with:
 #   arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
 #   arduino-cli core update-index && arduino-cli core install esp32:esp32@3.3.13 && arduino-cli lib install M5Unified
-# makes robo-<build>.bin or pet-<build>.bin (everything, goes at 0x0). commit it: the worker hands it out from github.
-# then run build_worker.py, so the worker knows the new build number
+# makes robo-<build>.bin or pet-<build>.bin (everything, goes at 0x0). commit it: sticks update themselves from the one on github.
+# after robo, run build_worker.py too, so the worker knows the new build number. flash.py puts it on a stick over usb
 import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 here = Path(__file__).resolve().parent
