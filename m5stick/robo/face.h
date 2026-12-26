@@ -25,6 +25,9 @@ static int colorPick = 0, stylePick = 0;
 
 enum { IDLE, LISTENING, WAITING, TALKING, SLEEPING };
 static int mode = IDLE;
+#define TX_MS 900                 // how long one "sending a signal" strain lasts
+static uint32_t txAt = 0;         // when he last fired the ir (set by the ir task)
+static int txSide = -1;           // which way the ir end points; robo.ino sets it from the screen flip
 static float voiceLevel = 0, micLevel = 0;   // how loud he is / you are, for his mouth
 
 static float frand(float a, float b) { return a + (b - a) * (rand() / (float)RAND_MAX); }
@@ -200,6 +203,15 @@ static void updateFace(uint32_t t, float dt) {
         tg[F_X] = 0; tg[F_Y] = 18 + sinf(t / 1100.0f) * 4;
         tg[F_MO] = 5 + (sinf(t / 1100.0f) + 1) * 6;
         nextBlink = t + 1500;
+    }
+    if (txAt && (int32_t)(t - txAt) >= 0 && t - txAt < TX_MS && mode == IDLE && !bootOn) {   // sending a signal: he squints and pushes it out, like the charging anim in reverse
+        float s = 1 - (float)(t - txAt) / TX_MS;        // strongest right as it leaves
+        tg[F_W] = 76; tg[F_H] = 24; tg[F_HR] = -5;      // eyes screwed up with effort
+        tg[F_LT] = .5f; tg[F_LB] = .35f;
+        tg[F_MW] = 20; tg[F_MO] = 5; tg[F_MC] = -12;    // gritted
+        tg[F_X] = txSide * (9 + s * 6) + sinf(t / 28.0f) * 2.2f * s;   // lean toward the ir end, with a strain tremble
+        tg[F_Y] = 3; tg[F_TILT] = txSide * 3;
+        nextBlink = t + 400;
     }
     for (int k = 0; k < NF; k++) {
         float tau = mode == WAITING ? 120 : (k == F_X || k == F_Y) ? 55 : 90;
@@ -384,5 +396,23 @@ static void drawZap(uint32_t since, bool charging, int side, float faceX, float 
     } else {
         uint32_t turn = (since - ZAP_MS) / 6000, k = (since - ZAP_MS) % 6000;   // while he charges: a small one now and then
         if (k > 5000) { float p = (k - 5000) / 1000.0f * 1.4f; zapLine(edge, faceY + zapRand(turn) * 24, cheek, faceY, p - .4f, p, 2, 5, 7 + turn * 40, .7f); }
+    }
+}
+// the opposite of charging: short bursts shoot OUT of his cheek toward the ir end while he sends a code
+static void drawBeam(uint32_t since, int side, float faceX, float faceY, float size) {
+    if (since >= TX_MS) return;
+    S = 1; CX = 200; TOPY = 0; COSA = 1; SINA = 0;
+    ROBO_PX = px565(COLOR_RGB[colorPick]);
+    float edge = side > 0 ? SW + 2 : -2, cheek = faceX + side * 120 * size + cur[F_X] * size;
+    float fade = fminf(1, since / 90.0f) * fminf(1, (TX_MS - since) / 220.0f);
+    for (int i = 0; i < 3; i++) {                       // three pulses leaving one after another
+        float ph = since / 260.0f - i * .3f;            // 0 at the cheek, 1 at the edge
+        if (ph <= 0 || ph > 1.25f) continue;
+        float y0 = faceY + (i - 1) * 16, y1 = faceY + (i - 1) * 5;
+        zapLine(cheek, y0, edge, y1, fmaxf(0, ph - .32f), fminf(1, ph), 2.3f, 7, 13 + i * 50, fade * fminf(1, 1.3f - ph));
+    }
+    for (int i = 0; i < 2; i++) {                        // faint guide lines so the direction reads
+        float y = faceY + (i ? 15 : -15);
+        zapLine(cheek, y, edge, faceY + (i ? 5 : -5), 0, 1, 1.1f, 5, 60 + i * 30, .18f * fade);
     }
 }

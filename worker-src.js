@@ -291,7 +291,7 @@ async function speak(request, env, ctx, pcm, given) {
 }
 
 // ---------- tv remote. no ai: works out what you want, and hands the device the codes to blink ----------
-const TV_ALSO = { 'l g': 'LG', elgee: 'LG', samson: 'Samsung', visio: 'Vizio', 'high sense': 'Hisense', 'hi sense': 'Hisense', 't c l': 'TCL', 'tcl roku': 'TCL', roku: 'TCL', 'fire': 'Amazon', 'amazon fire': 'Amazon', 'j v c': 'JVC', 'r c a': 'RCA', phillips: 'Philips', 'on n': 'Onn', 'amazon basics': 'AmazonBasics', 'view sonic': 'ViewSonic' };
+const TV_ALSO = { 'l g': 'LG', elgee: 'LG', samson: 'Samsung', visio: 'Vizio', 'high sense': 'Hisense', 'hi sense': 'Hisense', 't c l': 'TCL', 'tcl roku': 'TCL', roku: 'Roku', 'roku tv': 'Roku', 'fire': 'Amazon', 'amazon fire': 'Amazon', 'j v c': 'JVC', 'r c a': 'RCA', phillips: 'Philips', 'on n': 'Onn', 'amazon basics': 'AmazonBasics', 'view sonic': 'ViewSonic' };
 const TV_NAMES = { ...Object.fromEntries(Object.keys(TV).map(b => [b.toLowerCase().replace(/-/g, ' '), b])), ...TV_ALSO };
 const TV_BRAND = '(' + Object.keys(TV_NAMES).sort((a, b) => b.length - a.length).join('|') + ')';
 const TV_IS = new RegExp(`\\btvs?(?: brand)?(?: is|s)?(?: an?| the| from| made by)? ${TV_BRAND}\\b`), TV_OF = new RegExp(`\\b${TV_BRAND}(?: smart| roku| android)?(?: tv)?(?: \\w+)? (?:tv|remote|ir|infrared|codes?|files?)\\b|\\b${TV_BRAND} tv\\b|\\b(?:remote|ir|infrared|codes?|files?) (?:codes? |files? |remote )?(?:for|from|of) (?:an? |the |my )?${TV_BRAND}\\b`);
