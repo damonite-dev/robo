@@ -34,3 +34,5 @@ windows/Build.cs
 windows/robo.ico
 windows/*.new
 windows/*.old
+m5stick/build/
+m5stick/robo/build/
