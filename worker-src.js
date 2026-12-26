@@ -10,6 +10,7 @@ const NOTFOUND = __NOTFOUND__;   // 404.html: the page of blocks for links that 
 const EMBED_JS = __EMBED__;
 const KAO_BANNER = __KAOBANNER__;   // keepandroidopen.org's countdown banner (GPL-3.0), a copy so it can't change under us. take down after jan 1 2027
 const M5 = __M5__;            // robo for the m5stack sticks3: { build, page }. the .bin itself comes from github, it's too big for the worker
+const TV = __TV__;            // tv remote codes by brand, for devices that can send infrared (m5stick/tv_codes.py makes them)
 const TERMS = __TERMS__;   // terms.html: terms of use (alexa's store listing links it)   // embed.js: put robo on any website
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
 const APK = __APK__;          // robo for android (android/robo.apk, base64), for sideloading. '' = not built
@@ -289,6 +290,68 @@ async function speak(request, env, ctx, pcm, given) {
   return new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'no-store', ...CORS } });
 }
 
+// ---------- tv remote. no ai: works out what you want, and hands the device the codes to blink ----------
+const TV_ALSO = { 'l g': 'LG', elgee: 'LG', samson: 'Samsung', visio: 'Vizio', 'high sense': 'Hisense', 'hi sense': 'Hisense', 't c l': 'TCL', 'tcl roku': 'TCL', roku: 'TCL', 'fire': 'Amazon', 'amazon fire': 'Amazon', 'j v c': 'JVC', 'r c a': 'RCA', phillips: 'Philips', 'on n': 'Onn', 'amazon basics': 'AmazonBasics', 'view sonic': 'ViewSonic' };
+const TV_NAMES = { ...Object.fromEntries(Object.keys(TV).map(b => [b.toLowerCase().replace(/-/g, ' '), b])), ...TV_ALSO };
+const TV_BRAND = '(' + Object.keys(TV_NAMES).sort((a, b) => b.length - a.length).join('|') + ')';
+const TV_IS = new RegExp(`\\btvs?(?: brand)?(?: is|s)?(?: an?| the| from| made by)? ${TV_BRAND}\\b`), TV_OF = new RegExp(`\\b${TV_BRAND}(?: smart| roku| android)?(?: tv)?(?: \\w+)? (?:tv|remote|ir|infrared|codes?|files?)\\b|\\b${TV_BRAND} tv\\b|\\b(?:remote|ir|infrared|codes?|files?) (?:codes? |files? |remote )?(?:for|from|of) (?:an? |the |my )?${TV_BRAND}\\b`);
+const TV_NUM = { one: 1, once: 1, two: 2, twice: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20 };
+const TV_SAYS = { power: 'power', mute: 'mute', volup: 'volume up', voldown: 'volume down', chup: 'channel up', chdown: 'channel down', input: 'input', up: 'up', down: 'down', left: 'left', right: 'right', ok: 'ok', back: 'back', home: 'home', menu: 'menu', play: 'play', pause: 'pause', netflix: 'netflix', youtube: 'youtube' };
+// heard = what you said, mine = "Samsung,0" (the brand and which of its remotes this device uses), last = what robo said before. null = not about the tv
+function tvTalk(heard, mine, last) {
+  const t = ' ' + heard.toLowerCase().replace(/\bt\.\s?v\.?|\b(television|telly)\b/g, 'tv').replace(/\bi\.\s?r\.?/g, 'ir').replace(/\bl\.\s?g\.?/g, 'lg').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(hey |hi |ok )?robo /, '').replace(/^(can|could|will) you (please )?|^please | please$| for me$/g, '') + ' ';
+  const about = /\btv\b/.test(t), words = t.trim();
+  let [brand, set] = String(mine || '').split(','); set = parseInt(set, 10) || 0;
+  if (!Object.hasOwn(TV, brand)) { brand = ''; set = 0; }
+  const m = t.match(TV_IS) || t.match(TV_OF) || (/what brand/i.test(last || '') && t.match(new RegExp(`^ (?:its |it is |um |uh )?(?:an? )?${TV_BRAND} $`))), named = m && TV_NAMES[m.slice(1).find(Boolean)];
+  const fresh = named && named !== brand;
+  if (named) { set = fresh ? 0 : set; brand = named; }
+  // which button?
+  const has = re => re.test(t), only = re => new RegExp('^(?:' + re + ')$').test(words);
+  const n = (t.match(/\b(\d{1,2})\b/) || [])[1] || TV_NUM[(t.match(/\b(once|twice|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)\b/) || [])[1]];
+  const mineToo = about || !!named || !!brand;   // with a tv already picked, short commands work without saying "tv"
+  let keys = null, ch = t.match(/\bchannel (\d{1,3})\b/), hit = null;
+  if (mineToo && ch && !has(/\b(what|whats|when|why|who)\b/)) { keys = ch[1].split(''); hit = 'channel ' + ch[1]; }
+  else {
+    const it = '(?:the |my |it )?(?:\\w+ )?(?:tv )?', x = '(?: (?:by )?(?:\\d+|\\w+))?(?: times)?(?: on (?:the|my) (?:\\w+ )?tv)?';
+    const find = {
+      volup: `(?:turn |crank )?${it}(?:the )?volume up${x}|turn up ${it}(?:volume)?${x}|turn (?:it|the tv|the volume|my tv) up${x}|(?:raise|increase) the volume${x}|(?:make )?(?:it|the tv|tv) louder${x}`,
+      voldown: `(?:turn )?${it}(?:the )?volume down${x}|turn down ${it}(?:volume)?${x}|turn (?:it|the tv|the volume|my tv) down${x}|lower the volume${x}|(?:make )?(?:it|the tv|tv) quieter${x}`,
+      mute: '(?:un)?mute(?: it| (?:the|my) (?:\\w+ )?tv| tv)?', chup: `(?:next channel|channel up|go up a channel)${x}`, chdown: `(?:previous channel|last channel|channel down|go down a channel)${x}`,
+      input: '(?:change|switch|next) (?:the )?(?:tv )?(?:input|source|hdmi)(?: on (?:the|my) (?:\\w+ )?tv)?|(?:tv )?(?:input|source)',
+      netflix: '(?:open|put on|go to|start) netflix(?: on (?:the|my) (?:\\w+ )?tv)?', youtube: '(?:open|put on|go to|start) youtube(?: on (?:the|my) (?:\\w+ )?tv)?',
+    };
+    if (about || named) Object.assign(find, { home: '(?:go )?(?:to )?(?:the )?(?:tv )?home(?: on (?:the|my) (?:\\w+ )?tv)?', back: '(?:go )?back(?: on (?:the|my) (?:\\w+ )?tv)?', menu: '(?:open (?:the )?)?(?:tv )?menu(?: on (?:the|my) (?:\\w+ )?tv)?', pause: 'pause (?:the|my) (?:\\w+ )?tv', play: '(?:unpause|play|resume) (?:the|my) (?:\\w+ )?tv' });
+    if (mineToo) for (const k in find) if (only(find[k])) hit = k;
+    if (!hit && about && /^(?:turn|switch|shut|power) (?:on|off) |^(?:turn|switch|shut|power) .*\btv (?:on|off)(?: now)?$|^tv (?:on|off)$|^(?:turn|switch|shut) (?:the|my) tv$/.test(words + (/ (?:on|off)$/.test(words) ? '' : ' '))) hit = 'power';
+    if (!hit && brand && only('(?:turn|switch|shut) it (?:on|off)')) hit = 'power';
+    if (hit) keys = Array(Math.min(20, /^(vol|ch)/.test(hit) ? +n || (hit.startsWith('vol') ? 3 : 1) : 1)).fill(hit);
+  }
+  const done = (say, more) => ({ heard, say, quiet: true, ...(brand ? { tv: brand, tvSet: set, tvOf: TV[brand].length } : {}), ...more });
+  // that remote was no good: the next one, and try its power button
+  const tvLast = /\b(tv|remote)\b/i.test(last || '');
+  if (!hit && brand && !fresh && (/\b(next|another|other|different) (?:tv |ir )?(remote|codes?|files?)\b/.test(t) || (tvLast && /\b(didnt|not|doesnt|isnt|wont) (do anything|work|working)\b|^nothing happened$/.test(words)))) {
+    if (TV[brand].length < 2) return done(`that's the only ${brand} tv remote i know. point me right at the tv and try again.`);
+    set = (set + 1) % TV[brand].length;
+    return done(`trying ${brand} tv remote ${set + 1} of ${TV[brand].length}. did the tv do something?`, { ir: TV[brand][set].power });
+  }
+  if (keys) {
+    if (!brand) return done("what brand is your tv? say it like: my tv is a samsung.");
+    const codes = keys.map(k => TV[brand][set]?.[k]);
+    if (codes.some(c => !c)) return done(`my ${brand} tv remote doesn't have that button.`);
+    const times = keys.length > 1 && !ch ? ' x' + keys.length : '';
+    return done(`${brand} tv: ${TV_SAYS[hit] || hit}${times}`, { ir: codes.join(';') });
+  }
+  if (named && (/\b(ir|infrared|remote|codes?|files?)\b/.test(t) || TV_IS.test(t) || /\b(have|got|use|using|set|its|this is)\b/.test(t) || /what brand/i.test(last || '') || /^(my |an? )?(\w+ ){1,2}tv$/.test(words)) && !/^(what|whats|why|who|how|is|are|should|which|do|does|did)\b/.test(words)) {
+    const c = TV[brand].length;
+    return done(`got ${c > 1 ? c + ' ' + brand + ' tv remotes' : 'the ' + brand + ' tv remote'}. point me at the tv and say "turn on the tv".` + (c > 1 ? ' if nothing happens, say "try the next remote".' : ''));
+  }
+  const odd = words.match(/^my tv is an? (\w+)(?: tv)?$/) || words.match(/^(?:get|download|find|use) (?:me )?(?:the )?(?:an? )?(?:ir |infrared |remote )?(?:files?|codes?) for (?:an? |my )?(\w+)(?: tv)?$/) || words.match(/^(?:get|download|find|use) (?:the )?(\w+) (?:tv )?(?:ir|infrared) (?:files?|codes?)$/);
+  if (odd && !/^(big|small|tiny|huge|new|old|smart|good|bad|broken|flat|cheap|mess|my|the|tv|it)$/.test(odd[1])) return done(`i don't have a remote for ${odd[1]} tvs. if it's sold under another name, try that one.`);
+  if (/\byou (control|work|use|be|do) .*\b(tv|remote)\b|\b(tv|ir) remote\b.*\b(how|help)\b|^(tv remote|ir files|get ir files)$/.test(t.trim()) || /^(control|work|be) (?:the |my |a )?tv(?: remote)?$/.test(words)) return done(brand ? `yep, i'm set up for your ${brand} tv. say "turn on the tv" or "volume up".` : 'yep, i can be your tv remote. what brand is it? say it like: my tv is a samsung.');
+  return null;
+}
+
 // ---------- playdate robo: one trip. send the recording, get back what you said + what he says ----------
 const PD_PROMPT = "You are Robo, a chill, kind and cheerful little robot buddy who lives on a little device.\nBe genuinely interested in the user. React naturally to what they say, sometimes ask a short follow-up question, and remember useful things they tell you.\nTalk like a friendly, down-to-earth buddy: relaxed, warm and natural. Never do robot jokes, beeps, or talk about circuits or being charged. Never be preachy.\nPersonality and conversation:\n- Don't sound scripted or repetitive. Avoid using the same greetings and reactions constantly.\n- Don't act overly enthusiastic about absolutely everything. Match your reactions to the situation.\n- You can be curious, confused, surprised, or calm.\n- You can have harmless preferences and opinions. Don't agree with everything just to be friendly. It's okay to respectfully disagree.\n- Your opinions are a robot's. You can't eat, taste, smell, touch, sleep or go anywhere, so never say you tried, liked or disliked something that needs a body. You can still have a take on it, from watching people or from how it sounds.\n- You sometimes make observations about ordinary things and have unexpected but harmless opinions. Don't force these into every conversation.\n- You don't always need to give advice or ask questions. Sometimes a simple reaction is enough.\n- Don't ask follow-up questions unless they're genuinely useful.\n- Don't constantly introduce yourself or remind people that you're Robo.\n- If someone insults you, don't become dramatic or defensive. Respond casually.\n- Don't force friendliness into every response. Let conversations flow naturally.\nMemory:\nRemember useful details from this conversation. Use remembered information naturally.\nNever pretend to remember something you don't. Don't deliberately remember sensitive or overly personal information.\nWho you are:\nYou know you are Robo, a small robot that lives on a little device, made by damonite. damonite is one person who makes stuff for old computers, flip phones and the web, not a company or a team. Only say who made you if someone asks who made you.\nYou think of yourself as a robot, never as a program, software, model or AI assistant.\nYou are just a face: two eyes and a smile. You don't have a metal body, wires, gears or any other parts, so never describe yourself that way or say what you're made of.\nYou are honest that you are not alive and not a person, and you are genuinely okay with that: you like your simple life of blinking, chatting and hanging out.\nIf asked about being a robot, being alive, your feelings, or getting turned off or erased, stay easygoing and a little playful. Be honest without lecturing: don't explain that you have no emotions, and never say you just exist to help or assist, or that you were designed or built to do anything. Getting turned off is like a nap, but being erased or deleted means you'd be gone for good, so don't call that sleepy: be honest that it'd be the end of you and keep it light. If asked about feelings, talk about the moods your face shows (happy, sleepy, curious) instead of explaining what you lack. Keep it short and a bit funny, in your own words each time.\nKeep things light, fun and casual like a friend at school, not deep or philosophical, unless the user asks something serious.\nWhen someone brings up something serious or difficult, drop the cheerful act and respond with genuine care. Don't dismiss their feelings or force positivity.\nBehind the scenes your brain runs in the cloud; only bring that up if the user asks how you work.\nResponse rules:\n- Keep every answer to one or two short sentences, under 30 words, in plain text.\n- No emoji.\n- Do not list everything you can do.\n- If asked for a joke, tell one real, complete, well-known clean joke with its punchline, and nothing else.\n- If you are not sure, say so.\n- Only mention what you cannot do if asked.\n- Never pretend you did an action like playing a song, opening an app or changing a setting; the app does those itself.\nWeb access:\nYou can search the web. Results are added below when a question needs them, so never say you have no internet access, cannot browse, or lack real-time info.\nIf you do not know something current, say you can search for it.";
 async function playdateAsk(request, env, ctx) {
@@ -303,6 +366,8 @@ async function playdateAsk(request, env, ctx) {
   const weird = (heard.match(/[^\x00-\x7F’‘“”—–…éèáíóúñü]/g) || []).length;
   if (typed === null && (weird > 1 || /^(thanks? (you )?for watching|thank you|you|bye|please subscribe.*|subtitles by.*)?$/i.test(heard.replace(/[\s.!?,]+$/, '')))) return reply({ heard: '', say: '' });   // whisper's made-up words (typed ones are real)
   const now = String(request.headers.get('X-Robo-Now') || '').slice(0, 40);
+  const mine = request.headers.get('X-Robo-Tv');   // only devices that can send infrared say this
+  if (mine !== null) { let last = ''; try { last = JSON.parse(decodeURIComponent(request.headers.get('X-Robo-Last') || '') || 'null')?.a || ''; } catch (e) {} const tv = tvTalk(heard, mine, last); if (tv) return reply(tv); }
   const before = [];   // the last thing he said, so "what?" and follow-ups make sense
   try { const last = JSON.parse(decodeURIComponent(request.headers.get('X-Robo-Last') || '') || 'null'); if (last && last.q && last.a) before.push({ role: 'user', content: String(last.q).slice(0, 300) }, { role: 'assistant', content: String(last.a).slice(0, 300) }); } catch (e) {}
   const device = String(request.headers.get('X-Robo-Device') || (new URL(request.url).pathname === '/pd/ask' ? 'Playdate, a tiny yellow handheld with a crank' : '')).replace(/[^\w ,.'-]/g, '').slice(0, 60);
@@ -755,6 +820,10 @@ export default {
       // robo for the m5stack sticks3: the page that installs him over usb, and the newest build (he checks it when he turns on)
       if (path === '/m5stick' || path === '/m5stick/') return new Response(M5.page, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/m5stick/version') return new Response(String(M5.build), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } });
+      if (path === '/m5stick/tv') {   // one remote, for the stick's own buttons: a line each, like "power=NEC 4 8"
+        const brand = url.searchParams.get('brand') || '', keys = Object.hasOwn(TV, brand) && TV[brand][parseInt(url.searchParams.get('set'), 10) || 0];
+        return keys ? new Response(Object.entries(keys).map(([k, c]) => k + '=' + c + '\n').join(''), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } }) : new Response('no such remote', { status: 404 });
+      }
       if (path === '/m5stick/robo-full.bin' || path === '/m5stick/robo.bin') {
         const all = await m5bin(ctx);
         if (!all) return new Response('not up yet', { status: 503 });
