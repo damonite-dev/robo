@@ -198,6 +198,7 @@ static void irTask(void *) {                // its own task, so his face keeps m
         rmtSetCarrier(IR_PIN, true, false, f.hz, .33f);
         int n = 0;
         for (int i = 0; i < f.n; i += 2, n++) { d[n].level0 = 1; d[n].duration0 = f.us[i]; d[n].level1 = 0; d[n].duration1 = i + 1 < f.n ? f.us[i + 1] : 0; }
+        txAt = millis();                    // his face strains and pushes the signal out while it goes
         for (int i = 0; i < f.frames; i++) { uint32_t t = millis(); rmtWrite(IR_PIN, d, n, 200); int left = f.every - (int)(millis() - t); if (left > 0) delay(left); }
         delay(60);                          // let go of the button for a moment
     }
@@ -730,9 +731,13 @@ void loop() {
         float wantSize = words ? .34f : mode == IDLE && cleanLook ? .62f : mode == WAITING ? .5f : .54f, wantMid = words ? 33 : mode == WAITING ? 77 : cleanLook ? 67 : 60, k = 1 - expf(-dt / 80);
         size += (wantSize - size) * k; mid += (wantMid - mid) * k;
         bool zap = plugged && plugAt && !words && mode != LISTENING && mode != WAITING && mode != TALKING; int side = flipped ? -1 : 1;   // the usb end is on the right, or on the left with the screen flipped
-        static float lean = 0; lean += ((zap && t - plugAt < ZAP_MS ? -16 * side : 0) - lean) * k;   // moves over a bit, to make room
-        drawFace(t, SW / 2 + lean, mid, size);
+        bool tx = txAt && t - txAt < TX_MS && !words && mode != LISTENING && mode != WAITING && mode != TALKING;
+        txSide = -side;                       // the ir end is opposite the usb end
+        static float lean = 0, txLean = 0; lean += ((zap && t - plugAt < ZAP_MS ? -16 * side : 0) - lean) * k;
+        txLean += ((tx ? 9 * txSide : 0) - txLean) * k;   // leans toward the ir end as he pushes
+        drawFace(t, SW / 2 + lean + txLean, mid, size);
         if (zap) drawZap(t - plugAt, charging, side, SW / 2 + lean, mid, size);
+        if (tx) drawBeam(t - txAt, txSide, SW / 2 + lean + txLean, mid, size);
         canvas.setFont(&fonts::DejaVu12);
         uint32_t c = COLOR_RGB[colorPick];
         if (words) {
