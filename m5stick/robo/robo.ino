@@ -491,6 +491,8 @@ static void startSetup() {
 }
 static void askForSetup() { prefs.putBool("setup", true); ESP.restart(); }   // a clean start is easier than untangling wifi that's in use
 
+static bool plugged = false, charging = false; static uint32_t plugAt = 0;   // see checkPlug
+
 // ---------- the menu ----------
 enum { M_VOICE, M_VOL, M_COLOR, M_EYES, M_CLEAN, M_FLIP, M_TV, M_WIFI, M_DONE, NMENU };
 static int menuAt = -1; static uint32_t menuTouched = 0;
@@ -534,7 +536,7 @@ static void drawMenu(uint32_t t) {
     static int bat = -1; static uint32_t batAt = 0;
     if (!batAt || t - batAt > 5000) { batAt = t; bat = M5.Power.getBatteryLevel(); }
     canvas.setTextColor(dim);
-    if (bat >= 0) { snprintf(b, sizeof b, "battery %d%%", bat); canvas.drawString(b, 6, 117); }
+    if (bat >= 0) { snprintf(b, sizeof b, charging ? "charging %d%%" : "battery %d%%", bat); canvas.drawString(b, 6, 117); }
     if (tvAt >= 0) { canvas.drawString(tvBrand, 6, 22); }
     for (int i = 0; i < (tvAt >= 0 ? (int)NTV : (int)NMENU); i++) {
         if (tvAt >= 0) {
@@ -577,6 +579,22 @@ void setup() {
     xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 1, nullptr, 0);
     lastActive = millis(); startPowerOn(millis());
     earsOn();
+}
+
+// ---------- plugged in? ----------
+static void checkPlug(uint32_t t) {
+    static uint32_t last = 0, chargeAt = 0; static bool seen = false;
+    if (t - last < 250) return;
+    last = t;
+    int mv = M5.Power.getVBUSVoltage();
+    if (mv >= 0) plugged = mv > (plugged ? 4000 : 4400);
+    if (!plugged) seen = false;
+    if (!plugged) charging = false;
+    else if (t - chargeAt > 2000) { chargeAt = t; charging = M5.Power.isCharging() == m5::Power_Class::is_charging; }   // stops when he's full
+    if (plugged && !seen && !bootOn && (mode == IDLE || mode == SLEEPING) && menuAt < 0) {
+        seen = true; plugAt = t; lastActive = t;
+        if (mode == IDLE) { hush(); feel(L_SURPRISED, 500, t); }
+    }
 }
 
 // ---------- every frame ----------
@@ -683,7 +701,8 @@ void loop() {
     if (updated && mode == IDLE && menuAt < 0) { ESP.restart(); }
 
     // saves the battery: dims after a minute alone, turns off after 10 if it isn't plugged in
-    checkShake(t);
+    checkShake(t); checkPlug(t);
+    if (plugAt && t - plugAt > 500 && t - plugAt < 600 && mode == IDLE) feel(L_JOY, ZAP_MS - 200, t);
     static int bright = -1; int want = mode == IDLE || mode == SLEEPING ? (t - lastActive > 60000 ? 35 : 120) : 120;
     if (mode == TALKING || mode == WAITING) lastActive = t;
     if (want != bright) { bright = want; M5.Display.setBrightness(want); }
@@ -699,7 +718,11 @@ void loop() {
         static float size = .6f, mid = 67;
         float wantSize = words ? .34f : mode == IDLE && cleanLook ? .62f : mode == WAITING ? .5f : .54f, wantMid = words ? 33 : mode == WAITING ? 77 : cleanLook ? 67 : 60, k = 1 - expf(-dt / 80);
         size += (wantSize - size) * k; mid += (wantMid - mid) * k;
-        drawFace(t, SW / 2, mid, size);
+        bool zap = plugged && plugAt && !words && mode != LISTENING && mode != WAITING && mode != TALKING; int side = flipped ? -1 : 1;
+        static float lean = 0; lean += ((zap && t - plugAt < ZAP_MS ? -26 * side : 0) - lean) * k;   // moves over a bit, to make room for the bolts
+        float jolt = zap && t - plugAt < 500 ? zapRand(t / 40) * 3 : 0;
+        drawFace(t, SW / 2 + lean + jolt, mid, size);
+        if (zap) drawZap(t, t - plugAt, charging, side, SW / 2 + lean, mid, size);
         canvas.setFont(&fonts::DejaVu12);
         uint32_t c = COLOR_RGB[colorPick];
         if (words) {
@@ -715,7 +738,7 @@ void loop() {
                 canvas.drawString(b, x, 72 + (i - from) * LINE_H);
             }
         } else {
-            const char *hint = mode == LISTENING ? (micAwake ? "listening..." : "one sec...") : updating ? "getting a new robo..." : cleanLook || mode != IDLE || bootOn ? "" : !online ? "looking for wifi..." : t - lastActive < 20000 ? "hold the button to talk" : "";
+            const char *hint = mode == LISTENING ? (micAwake ? "listening..." : "one sec...") : updating ? "getting a new robo..." : cleanLook || mode != IDLE || bootOn || (zap && t - plugAt < ZAP_MS) ? "" : !online ? "looking for wifi..." : t - lastActive < 20000 ? "hold the button to talk" : "";
             if (*hint) { canvas.setTextColor(canvas.color888(0x9b, 0xb8, 0xad)); canvas.setTextDatum(bottom_center); canvas.drawString(hint, SW / 2, SH - 4); }
         }
     }
