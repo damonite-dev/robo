@@ -1,0 +1,627 @@
+// robo on the m5stack sticks3. his face fills the little screen, you hold the big button and talk.
+// big button (front): hold = talk, quick press = poke him.   side button: press = menu, hold = wifi setup.   shake = dizzy.
+// his face is in face.h, this file is the ears, the voice, the wifi and the buttons.
+#include <M5Unified.h>
+#include <DNSServer.h>
+#include <HTTPClient.h>
+#include <NetworkClientSecure.h>
+#include <Preferences.h>
+#include <Update.h>
+#include <WebServer.h>
+#include <WiFi.h>
+#include <time.h>
+#include "face.h"
+#include "setup_page.h"
+
+#ifndef ROBO_BUILD
+#define ROBO_BUILD 0        // build.py sets it. 0 = made by hand, never updates itself
+#endif
+#define HOST   "https://robo.damonite.com"
+#define DEVICE "M5StickS3, a tiny gadget with a little screen"
+#define RATE   16000        // his ears and his voice are both 16k mono
+#define REC_MAX (RATE * 10)
+
+static M5Canvas canvas(&M5.Display);
+static Preferences prefs;
+
+// ---------- settings (saved in flash) ----------
+static bool voiceOn = true, cleanLook = false, flipped = false;
+static int volume = 3;                      // 1-4. never full blast: the battery can't feed it and the stick reboots
+static const uint8_t VOLUMES[] = { 0, 70, 110, 150, 185 };
+static void loadSettings() {
+    prefs.begin("robo", false);
+    voiceOn = prefs.getBool("voice", true); cleanLook = prefs.getBool("clean", false); flipped = prefs.getBool("flip", false);
+    volume = constrain(prefs.getInt("vol", 3), 1, 4);
+    colorPick = constrain(prefs.getInt("color", 0), 0, NCOLORS - 1); stylePick = constrain(prefs.getInt("eyes", 0), 0, NSTYLES - 1);
+}
+static void saveSettings() {
+    prefs.putBool("voice", voiceOn); prefs.putBool("clean", cleanLook); prefs.putBool("flip", flipped);
+    prefs.putInt("vol", volume); prefs.putInt("color", colorPick); prefs.putInt("eyes", stylePick);
+}
+
+// ---------- little helpers ----------
+struct Buf {                                // grows in the big (psram) memory
+    uint8_t *data = nullptr; size_t len = 0, cap = 0;
+    void clear() { free(data); data = nullptr; len = cap = 0; }
+    bool add(const uint8_t *p, size_t n) {
+        if (len + n + 1 > cap) {
+            size_t want = (len + n + 1) * 3 / 2; uint8_t *d = (uint8_t *)ps_realloc(data, want);
+            if (!d) return false;
+            data = d; cap = want;
+        }
+        memcpy(data + len, p, n); len += n; data[len] = 0;
+        return true;
+    }
+    const char *str() const { return data ? (const char *)data : ""; }
+};
+class BufStream : public Stream {           // lets HTTPClient write an answer into a Buf
+public:
+    Buf &b; size_t most;
+    BufStream(Buf &buf, size_t limit) : b(buf), most(limit) {}
+    size_t write(uint8_t c) override { return write(&c, 1); }
+    size_t write(const uint8_t *p, size_t n) override { return b.len + n <= most && b.add(p, n) ? n : 0; }
+    int available() override { return 0; } int read() override { return -1; } int peek() override { return -1; } void flush() override {}
+};
+class UpdateStream : public BufStream {      // same idea, straight into the spare app slot
+public:
+    UpdateStream(Buf &unused) : BufStream(unused, 0) {}
+    size_t write(uint8_t c) override { return write(&c, 1); }
+    size_t write(const uint8_t *p, size_t n) override { return Update.write((uint8_t *)p, n); }
+};
+static const char *jsonFind(const char *js, const char *key) {
+    char pat[32]; snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *p = strstr(js, pat);
+    if (!p) return nullptr;
+    p += strlen(pat);
+    while (*p == ' ' || *p == ':') p++;
+    return p;
+}
+static bool jsonStr(const char *js, const char *key, char *out, size_t n) {
+    out[0] = 0;
+    const char *p = jsonFind(js, key);
+    if (!p || *p++ != '"') return false;
+    size_t o = 0;
+    while (*p && *p != '"' && o + 4 < n) {
+        if (*p != '\\' || !p[1]) { out[o++] = *p++; continue; }
+        p++;
+        if (*p == 'u') {
+            unsigned v = 0; int i = 1;
+            for (; i <= 4 && isxdigit((uint8_t)p[i]); i++) v = v * 16 + (isdigit((uint8_t)p[i]) ? p[i] - '0' : (p[i] | 32) - 'a' + 10);
+            p += i;
+            if (v < 0x20) out[o++] = ' ';
+            else if (v < 0x80) out[o++] = (char)v;
+            else if (v < 0x800) { out[o++] = 0xC0 | (v >> 6); out[o++] = 0x80 | (v & 63); }
+            else { out[o++] = 0xE0 | (v >> 12); out[o++] = 0x80 | ((v >> 6) & 63); out[o++] = 0x80 | (v & 63); }
+        } else { out[o++] = *p == 'n' || *p == 't' ? ' ' : *p; p++; }
+    }
+    out[o] = 0;
+    return true;
+}
+static double jsonNum(const char *js, const char *key) { const char *p = jsonFind(js, key); return p ? strtod(p, nullptr) : 0; }
+static bool jsonTrue(const char *js, const char *key) { const char *p = jsonFind(js, key); return p && !strncmp(p, "true", 4); }
+static String jsonEsc(const char *s) {
+    String o;
+    for (; *s; s++) { if (*s == '"' || *s == '\\') o += '\\'; o += (uint8_t)*s < 0x20 ? ' ' : *s; }
+    return o;
+}
+static String urlEnc(const String &s) {
+    String o; char h[4];
+    for (size_t i = 0; i < s.length(); i++) {
+        uint8_t c = s[i];
+        if (isalnum(c) || strchr("-._~", c)) o += (char)c; else { snprintf(h, sizeof h, "%%%02X", c); o += h; }
+    }
+    return o;
+}
+// the little font only has plain letters: fix curly quotes and dashes, take accents off, drop the rest
+static void plain(const char *in, char *out, size_t n) {
+    static const char latin[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+    size_t o = 0; const uint8_t *p = (const uint8_t *)in;
+    while (*p && o + 4 < n) {
+        if (*p < 0x80) { out[o++] = *p++; continue; }
+        if (p[0] == 0xE2 && p[1] == 0x80 && p[2]) {
+            uint8_t c = p[2];
+            if (c == 0x98 || c == 0x99) out[o++] = '\''; else if (c == 0x9C || c == 0x9D) out[o++] = '"';
+            else if (c == 0x93 || c == 0x94) out[o++] = '-'; else if (c == 0xA6) { out[o++] = '.'; out[o++] = '.'; out[o++] = '.'; }
+            p += 3; continue;
+        }
+        if (p[0] == 0xC3 && p[1] >= 0x80) { out[o++] = latin[p[1] & 63]; p += 2; continue; }
+        p++; while ((*p & 0xC0) == 0x80) p++;
+    }
+    out[o] = 0;
+}
+
+// ---------- words on screen: they show up as he says them ----------
+static char text[640] = "";
+static uint16_t lineAt[48], lineEnd[48]; static int lineN = 0;
+static uint32_t sayAt = 0, sayMs = 0, textUntil = 0;   // textUntil: when they hide by themselves (0 = they stay)
+#define WORDS_W 228
+#define LINE_H 15
+static void say(const char *w, uint32_t voiceMs = 0) {   // voiceMs = how long his voice lasts, 0 = no voice, just type it out
+    plain(w, text, sizeof text);
+    canvas.setFont(&fonts::DejaVu12);
+    lineN = 0;
+    for (size_t i = 0, n = strlen(text); i < n && lineN < 48;) {   // split into lines once, so words never jump around
+        while (text[i] == ' ') i++;
+        if (!text[i]) break;
+        size_t from = i, good = i;
+        while (text[i]) {
+            size_t e = i; while (text[e] == ' ') e++;
+            while (text[e] && text[e] != ' ') e++;
+            char keep = text[e]; text[e] = 0; bool fits = canvas.textWidth(text + from) <= WORDS_W; text[e] = keep;
+            if (!fits) break;
+            good = i = e;
+        }
+        if (good == from) {   // one huge word: cut it where it stops fitting
+            good = from + 1;
+            while (text[good] && text[good] != ' ') { char keep = text[good + 1]; text[good + 1] = 0; bool fits = canvas.textWidth(text + from) <= WORDS_W; text[good + 1] = keep; if (!fits) break; good++; }
+        }
+        lineAt[lineN] = from; lineEnd[lineN++] = good; i = good;
+    }
+    sayAt = millis(); sayMs = voiceMs ? voiceMs : strlen(text) * 35 + 1;
+    textUntil = voiceMs ? 0 : sayAt + sayMs + 6000;
+}
+static void hush() { text[0] = 0; lineN = 0; textUntil = 0; }
+
+// ---------- the internet. one task does it all, so his face never freezes ----------
+enum Job { JOB_CHECK, JOB_WARM, JOB_ASK };
+static QueueHandle_t jobs;
+static volatile bool asking = false;        // an /ask is on its way
+static volatile int askDone = 0;            // 1 = the answer is here
+static volatile bool checkDone = false, checkTired = false, updating = false, updated = false, online = false, wifiFailed = false;
+static volatile int askStatus = 0; static volatile float backIn = 0; static volatile bool askTired = false;
+static volatile uint32_t askId = 0;         // goes up when you stop him, so an old answer gets ignored
+static uint32_t answerId = 0;
+static uint8_t *wav = nullptr; static size_t wavLen = 0;
+static char gotSay[600], gotHeard[300], gotError[200], lastQ[300] = "", lastA[600] = "";
+static Buf voice;
+static NetworkClientSecure tls;
+static HTTPClient http;
+
+static int request(const char *path, const char *ctype, uint8_t *body, size_t len, Buf *out, size_t most, int seconds, const String &now = "", const String &last = "") {
+    http.setReuse(true);                    // keeps the line open: his voice comes right after his words
+    http.setConnectTimeout(10000); http.setTimeout(seconds * 1000);
+    if (!http.begin(tls, String(HOST) + path)) return -1;
+    http.setUserAgent("robo-m5stick/1.0");
+    http.addHeader("X-Robo-Device", DEVICE);
+    if (ctype) http.addHeader("Content-Type", ctype);
+    if (now.length()) http.addHeader("X-Robo-Now", now);
+    if (last.length()) http.addHeader("X-Robo-Last", last);
+    uint32_t t0 = millis();
+    int code = body ? http.POST(body, len) : http.GET();
+    if (code < 0 && millis() - t0 < 2000) {   // the line had gone stale: hang up and call once more
+        tls.stop();
+        code = body ? http.POST(body, len) : http.GET();
+    }
+    if (code > 0) { BufStream s(*out, most); if (http.writeToStream(&s) < 0) code = -1; }
+    http.end();
+    return code;
+}
+static bool haveTime(struct tm *lt) { time_t n = time(nullptr); if (n < 1700000000) return false; localtime_r(&n, lt); return true; }
+static String clockText() {                 // "Friday 12/4/2026 3:05 PM"
+    static const char *days[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+    struct tm lt; char b[64];
+    if (!haveTime(&lt)) return "";
+    snprintf(b, sizeof b, "%s %d/%d/%d %d:%02d %s", days[lt.tm_wday], lt.tm_mon + 1, lt.tm_mday, lt.tm_year + 1900, lt.tm_hour % 12 ? lt.tm_hour % 12 : 12, lt.tm_min, lt.tm_hour < 12 ? "AM" : "PM");
+    return b;
+}
+static void doAsk() {
+    uint32_t id = askId;
+    Buf out; String last;
+    if (lastQ[0] && lastA[0]) last = urlEnc("{\"q\":\"" + jsonEsc(lastQ) + "\",\"a\":\"" + jsonEsc(lastA) + "\"}");
+    askStatus = request("/ask", "audio/wav", wav, wavLen, &out, 20000, 30, clockText(), last);
+    jsonStr(out.str(), "say", gotSay, sizeof gotSay); jsonStr(out.str(), "heard", gotHeard, sizeof gotHeard); jsonStr(out.str(), "error", gotError, sizeof gotError);
+    askTired = jsonTrue(out.str(), "tired"); backIn = jsonNum(out.str(), "backIn");
+    out.clear(); voice.clear();
+    if (voiceOn && askStatus == 200 && gotSay[0] && !askTired && id == askId) {
+        String body = "{\"text\":\"" + jsonEsc(gotSay) + "\"}";
+        int st = request("/speak?pcm=1", "application/json", (uint8_t *)body.c_str(), body.length(), &voice, RATE * 2 * 60, 30);
+        if (st != 200 || voice.len < 2000) voice.clear();   // no voice today: the words still show
+    }
+    answerId = id; askDone = 1;
+}
+static void doUpdate() {                    // the cloud always has the newest robo. newer than us? put it in the spare slot
+    Buf v;
+    int st = request("/m5stick/version", nullptr, nullptr, 0, &v, 40, 15);
+    long newest = st == 200 ? strtol(v.str(), nullptr, 10) : 0;
+    v.clear();
+    if (!ROBO_BUILD || newest <= ROBO_BUILD) return;
+    updating = true;
+    http.setTimeout(20000);
+    if (http.begin(tls, String(HOST) + "/m5stick/robo.bin")) {
+        int code = http.GET(), size = http.getSize();
+        if (code == 200 && Update.begin(size > 0 ? size : UPDATE_SIZE_UNKNOWN)) {   // checks the image before it switches over
+            UpdateStream us(v);
+            if (http.writeToStream(&us) > 100000 && Update.end(true)) updated = true; else Update.abort();
+        }
+        http.end();
+    }
+    updating = false;
+}
+static void loadWifi(int i, String &s, String &p) {
+    char k[8]; snprintf(k, sizeof k, "s%d", i); s = prefs.getString(k, ""); snprintf(k, sizeof k, "p%d", i); p = prefs.getString(k, "");
+}
+static bool connectWifi() {                 // tries the wifis he knows, newest first
+    for (int i = 0; i < 3; i++) {
+        String s, p; loadWifi(i, s, p);
+        if (!s.length()) continue;
+        WiFi.disconnect();
+        WiFi.begin(s.c_str(), p.length() ? p.c_str() : nullptr);
+        for (int k = 0; k < 120 && WiFi.status() != WL_CONNECTED; k++) delay(100);
+        if (WiFi.status() == WL_CONNECTED) return true;
+    }
+    return false;
+}
+static void netTask(void *) {
+    tls.useBuiltinCACertBundle();
+    WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true);
+    configTzTime(prefs.getString("tz", "UTC0").c_str(), "pool.ntp.org", "time.google.com");
+    bool first = true;
+    for (;;) {
+        bool up = WiFi.status() == WL_CONNECTED;
+        if (!up) { online = false; for (int k = 0; !first && k < 50 && !up; k++) { delay(100); up = WiFi.status() == WL_CONNECTED; } }   // it often comes back by itself
+        if (!up) up = connectWifi();
+        online = up; wifiFailed = !up;
+        Job j; bool got;
+        if (first && up) { first = false; j = JOB_CHECK; got = true; }
+        else got = xQueueReceive(jobs, &j, pdMS_TO_TICKS(up ? 1000 : 5000)) == pdTRUE;
+        if (!got) continue;
+        static bool looked = false;
+        if (j == JOB_ASK) doAsk();
+        else {   // is he napping? free, uses no ai. JOB_WARM is the same call: it opens the line while you're still talking
+            if (j == JOB_WARM && tls.connected()) continue;
+            Buf out; int st = request("/api/tags", nullptr, nullptr, 0, &out, 20000, 15);
+            if (st == 200 && j == JOB_CHECK) { checkTired = jsonTrue(out.str(), "tired"); backIn = jsonNum(out.str(), "backIn"); checkDone = true; }
+            out.clear();
+            if (st == 200 && !looked && j == JOB_CHECK) { looked = true; doUpdate(); }
+        }
+    }
+}
+static void addJob(int kind) { Job j = (Job)kind; xQueueSend(jobs, &j, 0); }
+
+// ---------- ears. the mic and the speaker share one chip, so only one is on at a time ----------
+#define CHUNK 640                           // 40ms
+static int16_t ring[4][CHUNK]; static uint32_t queued = 0, taken = 0;
+static int16_t *rec = nullptr; static size_t recN = 0;
+static bool micOn = false, micAwake = false; static uint32_t micAt = 0, recStart = 0, letGoAt = 0;
+static void earsOn() {
+    if (micOn) return;
+    M5.Speaker.end();
+    micOn = M5.Mic.begin(); queued = taken = 0; micAwake = false; micAt = millis();
+}
+static void earsOff() { if (micOn) { M5.Mic.end(); micOn = false; } micLevel = 0; }
+static void pullMic() {
+    if (!micOn) return;
+    while (M5.Mic.isRecording() < 2) { if (!M5.Mic.record(ring[queued % 4], CHUNK, RATE)) break; queued++; }
+    uint32_t done = queued - M5.Mic.isRecording();
+    for (; taken < done; taken++) {
+        const int16_t *s = ring[taken % 4]; float sum = 0; bool any = false;
+        for (int i = 0; i < CHUNK; i++) { sum += abs(s[i]); any |= s[i] != 0; }
+        micLevel = micLevel * .5f + sum / CHUNK / 32768 * .5f;
+        if (!micAwake && (any || millis() - micAt > 1500)) micAwake = true;   // the chip gives pure silence for up to a second after it wakes up
+        if (micAwake && mode == LISTENING && recN + CHUNK <= REC_MAX) { memcpy(rec + recN, s, sizeof ring[0]); recN += CHUNK; }
+    }
+}
+static void put32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+static bool makeWav() {                     // levels it out (the mic is quiet) and wraps it as a .wav
+    int64_t sum = 0; for (size_t i = 0; i < recN; i++) sum += rec[i];
+    int mean = (int)(sum / (int64_t)recN), peak = 1;
+    for (size_t i = 0; i < recN; i++) peak = max(peak, abs(rec[i] - mean));
+    float gain = constrain(24000.0f / peak, 1.0f, 10.0f);
+    size_t bytes = recN * 2;
+    free(wav); wav = (uint8_t *)ps_malloc(44 + bytes); wavLen = 44 + bytes;
+    if (!wav) return false;
+    memcpy(wav, "RIFF", 4); put32(wav + 4, 36 + bytes); memcpy(wav + 8, "WAVEfmt ", 8); put32(wav + 16, 16);
+    put32(wav + 20, 1 | (1 << 16)); put32(wav + 24, RATE); put32(wav + 28, RATE * 2); put32(wav + 32, 2 | (16 << 16));
+    memcpy(wav + 36, "data", 4); put32(wav + 40, bytes);
+    int16_t *o = (int16_t *)(wav + 44);
+    for (size_t i = 0; i < recN; i++) o[i] = constrain((int)((rec[i] - mean) * gain), -32768, 32767);
+    return true;
+}
+
+// ---------- voice ----------
+static int16_t *chime;
+static Buf playing; static uint32_t playAt = 0; static bool speaking = false;
+static void play(const int16_t *pcm, size_t n) {
+    earsOff();
+    if (speaking) M5.Speaker.stop();
+    M5.Speaker.begin(); M5.Speaker.setVolume(VOLUMES[volume]);
+    M5.Speaker.playRaw(pcm, n, RATE, false, 1, 0);
+    playAt = millis(); speaking = true;
+}
+static void stopVoice() {
+    if (speaking) { M5.Speaker.stop(); speaking = false; }
+    voiceLevel = 0; earsOn(); playing.clear();   // the speaker is off before its sound gets freed
+}
+static void updateVoice() {
+    if (!speaking) return;
+    if (millis() - playAt > 60 && !M5.Speaker.isPlaying()) { stopVoice(); return; }
+    size_t n = playing.len / 2, pos = (size_t)(millis() - playAt) * (RATE / 1000), end = min(n, pos + 400);
+    float sum = 0;
+    for (size_t i = pos; i < end; i++) sum += abs(((int16_t *)playing.data)[i]);
+    voiceLevel = pos < end ? sum / (end - pos) / 32768 : 0;
+}
+static size_t chimeN = RATE * 6 / 10;   // the startup sound, same notes as the website
+static void makeChime() {
+    static const float notes[4] = { 392, 523, 659, 1047 };
+    chime = (int16_t *)ps_calloc(chimeN, 2);
+    if (!chime) return;
+    for (int i = 0; i < 4; i++) {
+        size_t at = i * RATE * 75 / 1000; float len = i == 3 ? .35f : .12f, amp = i == 3 ? .30f : .22f;
+        for (size_t n = 0; n < (size_t)(len * RATE) && at + n < chimeN; n++) {
+            float s = n / (float)RATE, ph = s * notes[i], wave = i == 3 ? sinf(ph * 2 * (float)M_PI) : 4 * fabsf(ph - floorf(ph) - .5f) - 1;
+            float env = s < .012f ? s / .012f : expf(-(s - .012f) / len * 6.9f);
+            chime[at + n] = constrain(chime[at + n] + (int)(wave * env * amp * 32767), -32768, 32767);
+        }
+    }
+}
+
+// ---------- naps ----------
+static uint32_t sleepUntil = 0, lastCheck = 0;
+static void sleepWords(const char *lead) {
+    char b[120]; int32_t left = (int32_t)(sleepUntil - millis());
+    if (sleepUntil && left > 0) snprintf(b, sizeof b, "%s back in about %dh %dm.", lead, (int)(left / 3600000), (int)(left / 60000 % 60) + 1);
+    else snprintf(b, sizeof b, "%s back soon.", lead);
+    say(b);
+}
+static void goToSleep() {
+    mode = SLEEPING; lastCheck = millis();
+    sleepUntil = backIn > 0 ? millis() + (uint32_t)(backIn * 1000) : 0;
+    sleepWords("out of juice for today.");
+}
+
+// ---------- wifi setup: robo makes his own wifi, your phone joins it and a page pops up ----------
+static bool setupMode = false;
+static DNSServer dns; static WebServer web(80);
+static String setupPass, wifiList; static uint32_t restartAt = 0;
+static String esc(const String &s) { String o; for (char c : s) { if (c == '<') o += "&lt;"; else if (c == '&') o += "&amp;"; else if (c == '"') o += "&quot;"; else o += c; } return o; }
+static void sendSetupPage() { String p(SETUP_PAGE); p.replace("%LIST%", wifiList); web.send(200, "text/html; charset=utf-8", p); }
+static void saveWifi() {
+    String s = web.arg("h").length() ? web.arg("h") : web.arg("s"), p = web.arg("p"), tz = web.arg("tz");
+    if (!s.length()) { sendSetupPage(); return; }
+    String ks[3], kp[3]; int n = 0;
+    ks[n] = s; kp[n++] = p;
+    for (int i = 0; i < 3 && n < 3; i++) { String a, b; loadWifi(i, a, b); if (a.length() && a != s) { ks[n] = a; kp[n++] = b; } }   // remembers the last 3
+    for (int i = 0; i < n; i++) { char k[8]; snprintf(k, sizeof k, "s%d", i); prefs.putString(k, ks[i]); snprintf(k, sizeof k, "p%d", i); prefs.putString(k, kp[i]); }
+    if (tz.length() && tz.length() < 60) prefs.putString("tz", tz);
+    web.send(200, "text/html; charset=utf-8", SAVED_PAGE);
+    restartAt = millis() + 1500;
+}
+static void drawSetup() {
+    canvas.fillSprite(canvas.color888(5, 9, 11));
+    canvas.fillRect(4, 8, 119, 119, TFT_WHITE);
+    String qr = "WIFI:T:WPA;S:robo;P:" + setupPass + ";;";
+    canvas.qrcode(qr.c_str(), 9, 13, 109);
+    canvas.setFont(&fonts::DejaVu12); canvas.setTextDatum(top_left);
+    canvas.setTextColor(canvas.color888(0x6d, 0xff, 0xb0)); canvas.drawString("wifi setup", 132, 6);
+    canvas.setTextColor(canvas.color888(0x9b, 0xb8, 0xad));
+    canvas.drawString("scan this with", 132, 25); canvas.drawString("your phone or", 132, 39); canvas.drawString("join wifi robo", 132, 53);
+    canvas.drawString("password", 132, 71);
+    canvas.setTextColor(TFT_WHITE); canvas.drawString(setupPass, 132, 85);
+    canvas.setTextColor(canvas.color888(0x9b, 0xb8, 0xad)); canvas.drawString("no page? go to", 132, 103); canvas.drawString("192.168.4.1", 132, 117);
+    canvas.pushSprite(0, 0);
+}
+static void startSetup() {
+    setupMode = true;
+    M5.Display.setBrightness(120);
+    canvas.fillSprite(canvas.color888(5, 9, 11)); canvas.setFont(&fonts::DejaVu12); canvas.setTextDatum(middle_center);
+    canvas.setTextColor(canvas.color888(0x6d, 0xff, 0xb0)); canvas.drawString("looking for wifi...", SW / 2, SH / 2); canvas.pushSprite(0, 0);
+    WiFi.mode(WIFI_AP_STA); WiFi.disconnect(); delay(100);
+    int n = WiFi.scanNetworks();
+    wifiList = "";
+    for (int i = 0; i < n && i < 25; i++) {
+        String s = WiFi.SSID(i); bool dup = !s.length();
+        for (int k = 0; k < i && !dup; k++) dup = WiFi.SSID(k) == s;
+        if (!dup) wifiList += "<option value=\"" + esc(s) + "\">" + esc(s) + "</option>";
+    }
+    if (!wifiList.length()) wifiList = "<option value=\"\">none found, type it below</option>";
+    setupPass = String(10000000 + esp_random() % 90000000);   // new one each time, so your real password isn't sent in the open
+    WiFi.softAP("robo", setupPass.c_str());
+    dns.start(53, "*", WiFi.softAPIP());
+    web.on("/", HTTP_GET, sendSetupPage); web.on("/save", HTTP_POST, saveWifi);
+    web.onNotFound([] { web.sendHeader("Location", "http://192.168.4.1/"); web.send(302, "text/plain", ""); });   // makes the page pop up by itself
+    web.begin();
+    drawSetup();
+}
+static void askForSetup() { prefs.putBool("setup", true); ESP.restart(); }   // a clean start is easier than untangling wifi that's in use
+
+// ---------- the menu ----------
+enum { M_VOICE, M_VOL, M_COLOR, M_EYES, M_CLEAN, M_FLIP, M_WIFI, M_DONE, NMENU };
+static int menuAt = -1; static uint32_t menuTouched = 0;
+static void menuAct() {
+    switch (menuAt) {
+        case M_VOICE: voiceOn = !voiceOn; break;
+        case M_VOL:   volume = volume % 4 + 1; voiceOn = true; if (mode == TALKING) M5.Speaker.setVolume(VOLUMES[volume]); else if (chime) play(chime, chimeN); break;
+        case M_COLOR: colorPick = (colorPick + 1) % NCOLORS; break;
+        case M_EYES:  stylePick = (stylePick + 1) % NSTYLES; break;
+        case M_CLEAN: cleanLook = !cleanLook; break;
+        case M_FLIP:  flipped = !flipped; M5.Display.setRotation(flipped ? 3 : 1); break;
+        case M_WIFI:  saveSettings(); askForSetup(); return;
+        default:      menuAt = -1; return;
+    }
+    saveSettings();
+}
+static void drawMenu(uint32_t t) {
+    uint32_t mint = canvas.color888(COLOR_RGB[colorPick] >> 16, COLOR_RGB[colorPick] >> 8 & 255, COLOR_RGB[colorPick] & 255), dim = canvas.color888(0x9b, 0xb8, 0xad);
+    drawFace(t, 56, 78, .27f);
+    canvas.setFont(&fonts::DejaVu12); canvas.setTextDatum(top_left); canvas.setTextColor(mint);
+    struct tm lt; char b[48];
+    if (haveTime(&lt)) { snprintf(b, sizeof b, "%d:%02d %s", lt.tm_hour % 12 ? lt.tm_hour % 12 : 12, lt.tm_min, lt.tm_hour < 12 ? "am" : "pm"); canvas.drawString(b, 6, 6); }
+    static int bat = -1; static uint32_t batAt = 0;
+    if (!batAt || t - batAt > 5000) { batAt = t; bat = M5.Power.getBatteryLevel(); }
+    canvas.setTextColor(dim);
+    if (bat >= 0) { snprintf(b, sizeof b, "battery %d%%", bat); canvas.drawString(b, 6, 117); }
+    for (int i = 0; i < NMENU; i++) {
+        switch (i) {
+            case M_VOICE: snprintf(b, sizeof b, "voice: %s", voiceOn ? "on" : "off"); break;
+            case M_VOL:   snprintf(b, sizeof b, "volume: %d", volume); break;
+            case M_COLOR: snprintf(b, sizeof b, "color: %s", COLOR_NAMES[colorPick]); break;
+            case M_EYES:  snprintf(b, sizeof b, "eyes: %s", STYLE_NAMES[stylePick]); break;
+            case M_CLEAN: snprintf(b, sizeof b, "clean look: %s", cleanLook ? "on" : "off"); break;
+            case M_FLIP:  snprintf(b, sizeof b, "flip screen"); break;
+            case M_WIFI:  snprintf(b, sizeof b, "wifi setup"); break;
+            default:      snprintf(b, sizeof b, "done");
+        }
+        int y = 4 + i * 16;
+        if (i == menuAt) canvas.fillRect(114, y - 1, 126, 16, mint);
+        canvas.setTextColor(i == menuAt ? canvas.color888(5, 9, 11) : dim); canvas.drawString(b, 119, y + 1);
+    }
+}
+
+// ---------- start ----------
+void setup() {
+    auto cfg = M5.config();
+    M5.begin(cfg);
+    loadSettings();
+    srand(esp_random());
+    M5.BtnB.setHoldThresh(1200);
+    M5.Display.setRotation(flipped ? 3 : 1); M5.Display.setBrightness(120);
+    canvas.setColorDepth(16); canvas.createSprite(SW, SH); FB = (uint16_t *)canvas.getBuffer();
+    rec = (int16_t *)ps_malloc(REC_MAX * 2);
+    if (!FB || !rec) { M5.Display.println("out of memory"); for (;;) delay(1000); }
+    String s, p; loadWifi(0, s, p);
+    if (!s.length() || prefs.getBool("setup", false)) { prefs.putBool("setup", false); startSetup(); return; }
+    makeChime();
+    jobs = xQueueCreate(4, sizeof(Job));
+    xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 1, nullptr, 0);
+    lastActive = millis(); startPowerOn(millis());
+    earsOn();
+}
+
+// ---------- every frame ----------
+static uint32_t pokes = 0, pokeAt = 0;
+static void poke(uint32_t t) {              // flinch, then suspicious, then he's had enough
+    if (t - pokeAt > 4000) pokes = 0;
+    pokeAt = t; pokes++;
+    if (pokes >= 8) { feel(L_DIZZY, 2500, t); pokes = 0; }
+    else feel(pokes == 1 ? L_SURPRISED : pokes == 2 ? L_LAUGHING : pokes < 5 ? L_SUSPICIOUS : L_ANGRY, pokes == 1 ? 500 : 1400, t);
+}
+static void startListening(uint32_t t) {
+    askId = askId + 1;                                // forget any answer still on its way
+    stopVoice();
+    hush(); recN = 0; letGoAt = 0; recStart = t; mode = LISTENING;
+    addJob(JOB_WARM);
+}
+static void stopListening(uint32_t t) {
+    letGoAt = 0;
+    if (t - recStart < 450) { mode = IDLE; poke(t); return; }   // a quick press isn't talking
+    if (recN < RATE / 3) { mode = IDLE; say("hold the button while you talk"); return; }
+    if (!online) { mode = IDLE; say("no wifi right now. hold the side button to set it up."); return; }
+    if (asking || !makeWav()) { mode = IDLE; say("one sec, still thinking about the last one. try again."); return; }
+    askDone = 0; asking = true; mode = WAITING; addJob(JOB_ASK);
+}
+static void gotAnswer(uint32_t t) {
+    asking = false; askDone = 0;
+    if (answerId != askId || mode != WAITING) { voice.clear(); return; }
+    mode = IDLE;
+    if (askTired) { goToSleep(); return; }
+    if (askStatus == 429 && gotError[0]) { say(gotError); return; }
+    if (askStatus < 0) { say("can't reach the internet. is the wifi ok?"); return; }
+    if (askStatus != 200) { say("my brain glitched. try again?"); return; }
+    if (!gotSay[0]) { say("didn't catch that. hold the button and try again."); return; }
+    strlcpy(lastQ, gotHeard, sizeof lastQ); strlcpy(lastA, gotSay, sizeof lastA);
+    int mood = moodOf(gotSay, gotHeard);
+    if (voice.len) {
+        playing.clear(); playing = voice; voice = Buf();
+        play((const int16_t *)playing.data, playing.len / 2);
+        mode = TALKING; say(gotSay, playing.len / (RATE * 2 / 1000)); feel(mood, playing.len / (RATE * 2 / 1000) + 1200, t);
+    } else { say(gotSay); feel(mood, sayMs + 2500, t); }
+}
+static void checkShake(uint32_t t) {
+    static uint32_t last = 0, firstHit = 0; static int hits = 0;
+    if (t - last < 40) return;
+    last = t;
+    float x, y, z;
+    if (!M5.Imu.getAccel(&x, &y, &z)) return;
+    if (sqrtf(x * x + y * y + z * z) > 2.2f) {
+        if (t - firstHit > 1200) { firstHit = t; hits = 0; }
+        if (++hits >= 4 && mode == IDLE) { feel(L_DIZZY, 2600, t); hits = 0; lastActive = t; }
+    }
+}
+
+void loop() {
+    M5.update();
+    uint32_t t = millis();
+    if (setupMode) {
+        dns.processNextRequest(); web.handleClient();
+        if (restartAt && (int32_t)(t - restartAt) > 0) ESP.restart();
+        delay(2);
+        return;
+    }
+    static uint32_t lastFrame = 0;
+    float dt = min(50.0f, (float)(t - lastFrame)); lastFrame = t;
+
+    // buttons
+    bool down = M5.BtnA.wasPressed(), up = M5.BtnA.wasReleased();
+    if (down || M5.BtnB.wasPressed()) lastActive = t;
+    if (M5.BtnB.wasHold()) askForSetup();
+    if (M5.BtnB.wasClicked() && mode != LISTENING) { menuAt = menuAt < 0 ? 0 : (menuAt + 1) % NMENU; menuTouched = t; }
+    if (menuAt >= 0) {
+        if (down) { menuAct(); menuTouched = t; }
+        if (t - menuTouched > 10000) menuAt = -1;
+    } else if (down) {
+        if (mode == SLEEPING) { sleepWords("still napping."); feel(L_SLEEPY, 1800, t); }
+        else if (mode != LISTENING && mode != WAITING) { bootOn = false; startListening(t); }
+    }
+    if (mode == LISTENING && up && !letGoAt) letGoAt = t | 1;
+    pullMic();
+    if (mode == LISTENING && ((letGoAt && t - letGoAt > 120) || recN + CHUNK > REC_MAX)) stopListening(t);   // a tiny bit longer, so your last word isn't cut off
+
+    // answers and voice
+    if (askDone) gotAnswer(t);
+    updateVoice();
+    if (mode == TALKING && !speaking) { mode = IDLE; textUntil = t + 6000; }
+    if (textUntil && (int32_t)(t - textUntil) > 0 && mode != TALKING) hush();
+    if (chimeNow) { chimeNow = false; if (voiceOn && chime && mode == IDLE) play(chime, chimeN); }
+
+    // naps: a free check now and then while he's asleep
+    if (checkDone) {
+        checkDone = false;
+        if (checkTired && mode == IDLE) goToSleep();
+        else if (!checkTired && mode == SLEEPING) { mode = IDLE; emotion = -1; say("i'm back! brain fully recharged."); feel(L_JOY, 2500, t); }
+    }
+    if (mode == SLEEPING && t - lastCheck > (sleepUntil && (int32_t)(t - sleepUntil) > 0 ? 30000 : 180000)) { lastCheck = t; addJob(JOB_CHECK); }
+    static bool told = false;
+    if (wifiFailed && !online && !told && mode == IDLE) { told = true; say("can't find your wifi. hold the side button to set it up."); feel(L_CONFUSED, 4000, t); }
+    if (online) told = false;
+    if (updated && mode == IDLE && menuAt < 0) { ESP.restart(); }
+
+    // saves the battery: dims after a minute alone, turns off after 10 if it isn't plugged in
+    checkShake(t);
+    static int bright = -1; int want = mode == IDLE || mode == SLEEPING ? (t - lastActive > 60000 ? 35 : 120) : 120;
+    if (mode == TALKING || mode == WAITING) lastActive = t;
+    if (want != bright) { bright = want; M5.Display.setBrightness(want); }
+    static uint32_t powerAt = 0;
+    if (t - lastActive > 600000 && t - powerAt > 10000) { powerAt = t; int mv = M5.Power.getVBUSVoltage(); if (mv >= 0 && mv < 4000) M5.Power.powerOff(); }
+
+    // draw
+    updateFace(t, dt);
+    uint16_t bg = px565(RGB_BG); for (int i = 0; i < SW * SH; i++) FB[i] = bg;
+    if (menuAt >= 0) drawMenu(t);
+    else {
+        bool words = lineN > 0 && mode != LISTENING && mode != WAITING;
+        static float size = .6f, mid = 67;
+        float wantSize = words ? .34f : mode == IDLE && cleanLook ? .62f : mode == WAITING ? .5f : .54f, wantMid = words ? 33 : mode == WAITING ? 77 : cleanLook ? 67 : 60, k = 1 - expf(-dt / 80);
+        size += (wantSize - size) * k; mid += (wantMid - mid) * k;
+        drawFace(t, SW / 2, mid, size);
+        canvas.setFont(&fonts::DejaVu12);
+        uint32_t c = COLOR_RGB[colorPick];
+        if (words) {
+            size_t total = strlen(text), upTo = t - sayAt >= sayMs ? total : (size_t)((uint64_t)total * (t - sayAt) / sayMs);
+            while (upTo < total && text[upTo] != ' ') upTo++;
+            int last = 0; while (last + 1 < lineN && lineAt[last + 1] < upTo) last++;
+            int from = max(0, last - 3);
+            canvas.setTextColor(canvas.color888(c >> 16, c >> 8 & 255, c & 255)); canvas.setTextDatum(top_left);
+            for (int i = from; i <= last; i++) {   // each line keeps its place while it fills up
+                char b[80]; size_t full = min((size_t)79, (size_t)(lineEnd[i] - lineAt[i])), n = upTo <= lineAt[i] ? 0 : min(full, upTo - lineAt[i]);
+                memcpy(b, text + lineAt[i], full); b[full] = 0;
+                int x = (SW - canvas.textWidth(b)) / 2; b[n] = 0;
+                canvas.drawString(b, x, 72 + (i - from) * LINE_H);
+            }
+        } else {
+            const char *hint = mode == LISTENING ? (micAwake ? "listening..." : "one sec...") : updating ? "getting a new robo..." : cleanLook || mode != IDLE || bootOn ? "" : !online ? "looking for wifi..." : t - lastActive < 20000 ? "hold the button to talk" : "";
+            if (*hint) { canvas.setTextColor(canvas.color888(0x9b, 0xb8, 0xad)); canvas.setTextDatum(bottom_center); canvas.drawString(hint, SW / 2, SH - 4); }
+        }
+    }
+    canvas.pushSprite(0, 0);
+    uint32_t took = millis() - t; if (took < 25) delay(25 - took);
+}

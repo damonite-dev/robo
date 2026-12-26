@@ -99,7 +99,10 @@ if Path('Robo.pdx').is_dir():
                 z.writestr(info, f.read_bytes())
     pdzip = base64.b64encode(buf.getvalue()).decode()
     print('packed playdate zip', len(buf.getvalue()) // 1024, 'KB')
-else: print('no Robo.pdx found, /pd/robo-playdate.zip will 404')
+else:   # no local build: keep the one already packed, same as the android app below
+    m = re.search(r'^const PDZIP = (".*?");', oldsrc, re.M)
+    pdzip = json.loads(m.group(1)) if m else ''
+    print('no Robo.pdx found, kept the packed one' if pdzip else 'no Robo.pdx found, /pd/robo-playdate.zip will 404')
 # the android app (android/build.py makes it). it's gitignored, so with no local build keep the one already packed
 apk = ''
 if Path('android/robo.apk').exists():
@@ -108,6 +111,9 @@ else:
     m = re.search(r'^const APK = (".*?");', oldsrc, re.M)
     apk = json.loads(m.group(1)) if m else ''
     print('no local apk, kept the packed one' if apk else 'no android apk, /android/robo.apk will 404')
+# robo for the m5stack sticks3 (m5stick/build.py makes the .bin, it's committed): only its build number and install page go in here
+m5 = max((int(f.stem.split('-')[1]) for f in Path('m5stick').glob('robo-*.bin')), default=0)
+assert src.count('__M5__') == 1; src = src.replace('__M5__', json.dumps({'build': m5, 'page': Path('m5stick/install.html').read_text(encoding='utf-8')}))
 assert src.count('__APK__') == 1; src = src.replace('__APK__', json.dumps(apk))
 assert src.count('__PDZIP__') == 1; src = src.replace('__PDZIP__', json.dumps(pdzip))
 for name, value in {'__LANDING__': Path('landing.html').read_text(), '__FACES__': Path('faces.html').read_text(), '__NOTFOUND__': Path('404.html').read_text(), '__EMBED__': Path('embed.js').read_text(), '__KAOBANNER__': Path('kao-banner.js').read_text(), '__TERMS__': Path('terms.html').read_text(), '__KAIZIP__': base64.b64encode(Path('robo-kaios-launcher.zip').read_bytes()).decode()}.items():

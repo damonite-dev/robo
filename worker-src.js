@@ -9,6 +9,7 @@ const FACES = __FACES__;     // /faces: every face he can make, for testing
 const NOTFOUND = __NOTFOUND__;   // 404.html: the page of blocks for links that go nowhere
 const EMBED_JS = __EMBED__;
 const KAO_BANNER = __KAOBANNER__;   // keepandroidopen.org's countdown banner (GPL-3.0), a copy so it can't change under us. take down after jan 1 2027
+const M5 = __M5__;            // robo for the m5stack sticks3: { build, page }. the .bin itself comes from github, it's too big for the worker
 const TERMS = __TERMS__;   // terms.html: terms of use (alexa's store listing links it)   // embed.js: put robo on any website
 const KAIZIP = __KAIZIP__;    // the self-updating kaios app, for sideloading
 const APK = __APK__;          // robo for android (android/robo.apk, base64), for sideloading. '' = not built
@@ -732,6 +733,16 @@ export default {
         const h = { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="' + RELEASES[path].split('/')[1] + '"', 'Cache-Control': 'no-cache' };
         if (r.headers.get('Content-Length')) h['Content-Length'] = r.headers.get('Content-Length');   // FBI shows progress with it
         return new Response(r.body, { headers: h });
+      }
+      // robo for the m5stack sticks3: the page that installs him over usb, and the newest build (he checks it when he turns on)
+      if (path === '/m5stick' || path === '/m5stick/') return new Response(M5.page, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
+      if (path === '/m5stick/version') return new Response(String(M5.build), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } });
+      if (path === '/m5stick/robo-full.bin' || path === '/m5stick/robo.bin') {
+        const r = await fetch(`https://raw.githubusercontent.com/damonite-dev/robo/main/m5stick/robo-${M5.build}.bin`);
+        if (!r.ok) return new Response('not up yet', { status: 404 });
+        // full = everything, for a new stick. robo.bin = just the app (it starts at 0x10000), for updating one that already has him
+        const all = await r.arrayBuffer(), full = path === '/m5stick/robo-full.bin', out = full ? all : all.slice(0x10000);
+        return new Response(out, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(out.byteLength), 'Content-Disposition': `attachment; filename="${full ? 'robo-full.bin' : 'robo.bin'}"`, 'Cache-Control': 'no-cache' } });
       }
       if (path === '/android/robo.apk') return APK ? new Response(fromB64(APK), { headers: { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="robo.apk"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
       if (path === '/pd/robo-playdate.zip') return PDZIP ? new Response(fromB64(PDZIP), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="robo-playdate.zip"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });

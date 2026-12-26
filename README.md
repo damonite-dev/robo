@@ -10,7 +10,7 @@ you can talk to him at https://robo.damonite.com. everything else he runs on is 
 - `worker-src.js` is the part that runs on cloudflare. it does the listening (whisper), the thinking (llama) and the talking (deepgram aura)
 - `build_worker.py` squishes all of that into `robo-worker.js`, which is what cloudflare actually runs
 - `build_kaios.py` makes the version for kaios flip phones
-- `3ds`, `switch`, `vita`, `playdate`, `android`, `windows` and `cli` are the versions for those. most of them have their own readme with the buttons and how to build it
+- `3ds`, `switch`, `vita`, `m5stick`, `playdate`, `android`, `windows` and `cli` are the versions for those. most of them have their own readme with the buttons and how to build it
 - `robo-server.py` is the old version that ran on a pc at home. it's not used anymore
 
 ## changing stuff
