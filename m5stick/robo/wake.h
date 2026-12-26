@@ -13,7 +13,7 @@
 #define WK_MEL  26
 #define WK_CEP  12
 #define WK_FRAMES 320                       // the longest clip, 3.2s
-#define WK_KEEP 110                         // the longest "hey robo"
+#define WK_KEEP 150                         // the longest "hey robo"
 #define WK_CLIP (WK_FRAMES * WK_HOP + WK_WIN)
 #define WK_ROOM 1.2f                      // how much of the room's noise goes
 #define WK_QUIET .1f                      // quieter than this next to the loudest part doesn't count
@@ -130,15 +130,25 @@ static bool wakeTeach(WakeVoice &v, int which, const int16_t *x, int len) {   //
     for (int i = 0; i < n; i++) for (int c = 0; c < WK_CEP; c++) { float q = roundf(wk->a[i][c] * 30); v.t[which][i][c] = (int8_t)(q > 127 ? 127 : q < -127 ? -127 : q); }
     return true;
 }
-static bool wakeFinish(WakeVoice &v) {      // how close a match has to be. false = the 3 sounded too different
-    float sum = 0; int all = 0;
-    for (int j = 0; j < 3; j++) {
-        for (int i = 0; i < v.n[j]; i++) for (int c = 0; c < WK_CEP; c++) wk->b[i][c] = v.t[j][i][c] / 30.0f;
-        for (int i = 0; i < 3; i++) if (i != j) sum += wakeDtw(v.t[i], v.n[i], wk->b, v.n[j]);
-        all += v.n[j];
+static float wakeApart(const WakeVoice &v, int i, int j) {   // how different two of the 3 sound
+    float d = 0;
+    for (int k = 0; k < 2; k++) {
+        int a = k ? j : i, b = k ? i : j;
+        for (int q = 0; q < v.n[b]; q++) for (int c = 0; c < WK_CEP; c++) wk->b[q][c] = v.t[b][q][c] / 30.0f;
+        d += wakeDtw(v.t[a], v.n[a], wk->b, v.n[b]) / 2;
     }
-    float avg = sum / 6; v.limit = fminf(2.2f, fmaxf(1.7f, avg * 1.25f + .35f)); v.ms = all / 3.0f * 10; v.ok = avg <= 2.6f;
-    return v.ok;
+    return d;
+}
+// works out how close a match has to be. -1 = done. 0 to 2 = that one's nothing like the others, say it once more
+static int wakeFinish(WakeVoice &v) {
+    float d[3] = { wakeApart(v, 1, 2), wakeApart(v, 0, 2), wakeApart(v, 0, 1) }, avg = (d[0] + d[1] + d[2]) / 3;   // d[i] = the two that aren't i
+    int odd = d[0] < d[1] ? (d[0] < d[2] ? 0 : 2) : d[1] < d[2] ? 1 : 2;
+    if (avg > 2.6f) {
+        if (d[odd] > 2.4f) return odd;
+        int good = (odd + 1) % 3; memcpy(v.t[odd], v.t[good], sizeof v.t[0]); v.n[odd] = v.n[good]; avg = d[odd];   // two good ones are enough
+    }
+    v.limit = fminf(2.2f, fmaxf(1.7f, avg * 1.25f + .35f)); v.ms = (v.n[0] + v.n[1] + v.n[2]) / 3.0f * 10; v.ok = 1;
+    return -1;
 }
 
 // ---------- finding the bits where someone talks ----------
