@@ -14,6 +14,8 @@ to put him on a stick, open [robo.damonite.com/m5stick](https://robo.damonite.co
 
 he dims after a minute, and turns off after 10 if he's on battery. new versions install by themselves when he turns on.
 
+plug him in and a little electricity runs into his face.
+
 ## tv remote
 
 he can be your tv remote. tell him the brand once: "my tv is a samsung". then say "turn off the tv", "volume up 5", "mute", "channel 25" or "put on netflix". if nothing happens, say "try the next remote", because some brands have a few. the same buttons are in his menu under "tv remote", and those work without wifi.

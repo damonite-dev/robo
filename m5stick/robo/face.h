@@ -353,3 +353,36 @@ static void drawFace(uint32_t t, float middleX, float middleY, float scale) {
         }
     }
 }
+
+// ---------- plugged in: electricity runs from the usb end of the screen into his face ----------
+#define ZAP_MS 2400
+static float zapRand(uint32_t n) { n = (n ^ 61) ^ (n >> 16); n *= 9; n ^= n >> 4; n *= 0x27d4eb2d; n ^= n >> 15; return (n & 0xFFFF) / 65535.0f * 2 - 1; }   // -1 to 1, same answer for the same number
+static float zapY(float y0, float y1, float p, int k, int n, float wild, uint32_t seed) {   // corners swing up, then down, then up...
+    if (k == 0 || k == n) return k ? y1 : y0;
+    return y0 + (y1 - y0) * p + (k & 1 ? 1 : -1) * (.35f + .65f * fabsf(zapRand(seed + k))) * wild;
+}
+static void zapLine(float x0, float y0, float x1, float y1, float from, float to, float wide, float wild, uint32_t seed, float alpha) {   // the piece of a jagged line between from and to (0-1)
+    const int N = 7;
+    for (int k = 0; k < N; k++) {
+        float a = k / (float)N, b = (k + 1) / (float)N, ya = zapY(y0, y1, a, k, N, wild, seed), yb = zapY(y0, y1, b, k + 1, N, wild, seed);
+        float f = fmaxf(a, from), g = fminf(b, to);
+        if (g - f < .01f) continue;
+        strokeF(x0 + (x1 - x0) * f, ya + (yb - ya) * (f - a) * N, x0 + (x1 - x0) * g, ya + (yb - ya) * (g - a) * N, wide, alpha);
+    }
+}
+// since = ms after he got plugged in, side = 1 when the usb end is on the right, -1 on the left. faceX/faceY/size = where his face is
+static void drawZap(uint32_t since, bool charging, int side, float faceX, float faceY, float size) {
+    bool first = since < ZAP_MS;
+    if (!first && !charging) return;
+    S = 1; CX = 200; TOPY = 0; COSA = 1; SINA = 0;   // plain screen spots from here
+    ROBO_PX = px565(COLOR_RGB[colorPick]);
+    float edge = side > 0 ? SW + 2 : -2, cheek = faceX + side * 128 * size + cur[F_X] * size;
+    if (first) for (int i = 0; i < 2; i++) {   // two thin lines that keep their shape, with a brighter bit running along
+        float in = fminf(1, since / 500.0f), out = fminf(1, (ZAP_MS - since) / 500.0f), y0 = faceY + (i ? 24 : -24), y1 = faceY + (i ? 9 : -9), p = fmodf(since / 900.0f + i * .5f, 1) * 1.3f;
+        zapLine(edge, y0, cheek, y1, 0, in, 1.6f, 6, 7 + i * 40, .35f * out);
+        zapLine(edge, y0, cheek, y1, p - .3f, fminf(in, p), 2.4f, 6, 7 + i * 40, out);
+    } else {
+        uint32_t turn = (since - ZAP_MS) / 6000, k = (since - ZAP_MS) % 6000;   // while he charges: a small one now and then
+        if (k > 5000) { float p = (k - 5000) / 1000.0f * 1.4f; zapLine(edge, faceY + zapRand(turn) * 24, cheek, faceY, p - .4f, p, 2, 5, 7 + turn * 40, .7f); }
+    }
+}
