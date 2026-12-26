@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>robo for the sticks3</title>
-<meta name="description" content="put robo on an m5stack sticks3 from your browser.">
+<title>firmware for the sticks3</title>
+<meta name="description" content="put robo, a pet or any firmware on an m5stack sticks3 from your browser.">
 <link rel="icon" href="/icon-192.png">
 <style>
   * { box-sizing: border-box; margin: 0; }
@@ -18,6 +18,13 @@
   button { font: inherit; font-weight: 600; background: #6dffb0; color: #05090b; border: 0; border-radius: 6px; padding: 12px 22px; margin: 20px 0 12px; cursor: pointer; }
   button:disabled { opacity: .45; cursor: default; }
   #say { min-height: 26px; color: #9bb8ad; }
+  input[type=file] { font: inherit; color: #9bb8ad; max-width: 100%; margin: 4px 0 8px; }
+  #pick label { display: flex; gap: 10px; align-items: baseline; margin: 10px 0; cursor: pointer; }
+  #pick span { color: #9bb8ad; }
+  #pick b { color: #e8fff4; }
+  #pick input { accent-color: #6dffb0; }
+  #ownbox { margin: 6px 0 14px 24px; }
+  #what { color: #9bb8ad; }
   progress { width: 100%; height: 8px; accent-color: #6dffb0; }
   details { margin-top: 14px; color: #9bb8ad; }
   pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; margin-top: 8px; }
@@ -28,12 +35,18 @@
 </script>
 </head>
 <body>
-<h1>robo for the m5stack sticks3</h1>
-<p>this puts robo on your stick over usb. it replaces whatever is on there now. you need chrome on a computer or an android phone or tablet, and a usb-c cable that does data, not just charging. iphones and ipads can't do it.</p>
+<h1>put something on your m5stack sticks3</h1>
+<p>it goes on over usb and replaces whatever is on there now. you need chrome on a computer or an android phone or tablet, and a usb-c cable that does data, not just charging. iphones and ipads can't do it.</p>
+<div id="pick">
+  <label><input type="radio" name="fw" value="robo" checked> <span><b>robo</b><br>hold the button and talk to him. needs wifi</span></label>
+  <label><input type="radio" name="fw" value="pet"> <span><b>stick pet</b><br>a baby axolotl to feed, wash and play with. no wifi</span></label>
+  <label><input type="radio" name="fw" value="own"> <span><b>your own .bin</b><br>any firmware made for the sticks3</span></label>
+</div>
+<div id="ownbox" hidden><input type="file" id="mine" accept=".bin,application/octet-stream"><p id="what"></p></div>
 <ol>
   <li>plug the stick into your computer, phone or tablet</li>
   <li>press install and pick the one that says "usb jtag" or "esp32"</li>
-  <li>when he's done, scan the code on his screen with your phone and give him your wifi</li>
+  <li id="last">when it's done, scan the code on his screen with your phone and give him your wifi</li>
 </ol>
 <button id="go">install robo</button>
 <progress id="bar" max="100" value="0" hidden></progress>
@@ -43,6 +56,7 @@
 <h2>it won't connect?</h2>
 <p>hold the stick's power button (a small one on the side) while it's plugged in, about 2 seconds, until the green light inside blinks. let go, then press install again. close anything else that might be using the stick, like arduino or m5burner.</p>
 
+<div id="robo">
 <h2>buttons</h2>
 <ul>
   <li>hold the big button and talk, let go when you're done</li>
@@ -53,6 +67,18 @@
 </ul>
 <p>he only works on 2.4 GHz wifi. new versions install by themselves when he turns on.</p>
 <p>would rather use your own flasher? <a href="/m5stick/robo-full.bin">robo-full.bin</a> goes at 0x0.</p>
+</div>
+<div id="pet" hidden>
+<h2>your pet</h2>
+<ul>
+  <li>side button opens the menu and moves down it, the big button picks. hold the side button to go back</li>
+  <li>when he wants something, he thinks about it</li>
+  <li>put the light out when he goes to sleep</li>
+  <li>on battery the screen turns off after a bit, but time keeps going for him. any button wakes it up</li>
+  <li>putting a newer version on keeps your pet</li>
+</ul>
+<p>would rather use your own flasher? <a href="/m5stick/pet-full.bin">pet-full.bin</a> goes at 0x0.</p>
+</div>
 <details><summary>nerd log</summary><pre id="log"></pre></details>
 
 <script type="module">
@@ -93,24 +119,55 @@ const usbPort = (WebUSBSerialPort, device) => new class extends WebUSBSerialPort
   }
 }(device);
 
-// robo himself. from robo's site, and if that's having a bad day, straight from github
-async function getRobo() {
-  const places = [async () => '/m5stick/robo-full.bin',
-    async () => `https://raw.githubusercontent.com/damonite-dev/robo/main/m5stick/robo-${(await (await fetch('/m5stick/version')).text()).trim()}.bin`];
+// robo or the pet. from robo's site, and if that's having a bad day, straight from github
+async function getOurs(name) {
+  const places = [async () => `/m5stick/${name}-full.bin`,
+    async () => `https://raw.githubusercontent.com/damonite-dev/robo/main/m5stick/${name}-${(await (await fetch(name === 'pet' ? '/m5stick/pet/version' : '/m5stick/version')).text()).trim()}.bin`];
   for (const place of places) {
     try {
       const u = await place(), r = await fetch(u), data = new Uint8Array(await r.arrayBuffer());
-      if (r.ok && data[0] === 0xe9 && data.length > 500000) return data;
+      if (r.ok && data[0] === 0xe9 && data.length > 500000) return [{ data: data.slice(0, 0x9000), address: 0 }, { data: data.slice(0xe000), address: 0xe000 }];   // skips the part where they keep their settings, so an update doesn't forget them
       log(`${u}: ${r.status}, ${data.length} bytes\n`);
     } catch (e) { log((e && e.message || e) + '\n'); }
   }
   throw new Error('download');
 }
 
+// your own .bin: what it is and where it goes
+function sort(d) {
+  const at = i => d[i] | d[i + 1] << 8;
+  if (d.length > 8 << 20) return { no: "that's bigger than the stick's memory." };
+  if (d.length < 4096 || d[0] !== 0xe9) return { no: "that doesn't look like firmware. it has to be an esp32 .bin that starts at 0x0, or just an app." };
+  if (at(12) !== 9) return { no: "that one's made for a different chip, so it won't run on a sticks3. look for a sticks3 version." };
+  if (d.length > 0x8002 && at(0x8000) === 0x50aa) return { files: [{ data: d, address: 0 }], about: 'a full firmware' };
+  // just an app: it goes where apps start, and the stick has to forget which of its two app spots it used last
+  return { files: [{ data: new Uint8Array(0x2000).fill(0xff), address: 0xe000 }, { data: d, address: 0x10000 }], about: "just an app, so it needs robo, the pet or something like them on the stick already" };
+}
+let mine = null;
+$('mine').onchange = async () => {
+  const f = $('mine').files[0]; mine = null;
+  if (f) { const got = f.size > 8 << 20 ? { no: "that's bigger than the stick's memory." } : sort(new Uint8Array(await f.arrayBuffer())); if (got.no) $('what').textContent = got.no; else { mine = got.files; $('what').textContent = `${f.name} is ${got.about}. press flash.`; } }
+  else $('what').textContent = '';
+  picked();
+};
+const fw = () => document.querySelector('[name=fw]:checked').value;
+function picked() {
+  const w = fw();
+  $('ownbox').hidden = w !== 'own'; $('robo').hidden = w !== 'robo'; $('pet').hidden = w !== 'pet';
+  $('last').hidden = w === 'own';
+  $('last').textContent = w === 'pet' ? "when it's done, set the clock on the stick and keep the egg warm" : "when it's done, scan the code on his screen with your phone and give him your wifi";
+  $('go').textContent = w === 'own' ? 'flash' : w === 'pet' ? 'install stick pet' : 'install robo';
+}
+for (const r of document.querySelectorAll('[name=fw]')) r.onchange = picked;
+if (location.hash === '#pet') document.querySelector('[value=pet]').checked = true;
+picked();
+
 const offerOther = () => $('other').hidden = !(SERIAL && USB);
 $('other').onclick = () => { useUsb = !useUsb; $('go').click(); };
 $('go').onclick = async () => {
   let port, device, transport;
+  const name = fw(), own = name === 'own' ? mine : null;
+  if (name === 'own' && !own) { say('pick a .bin first.'); return; }
   $('other').hidden = true;
   try {
     if (useUsb) device = await navigator.usb.requestDevice({ filters: [{ vendorId: VID }] });
@@ -118,10 +175,10 @@ $('go').onclick = async () => {
   } catch (e) { say("no stick picked. if it wasn't in the list, try the green light trick below, or another cable."); offerOther(); return; }
   $('go').disabled = true; $('log').textContent = '';
   try {
-    say('getting robo...');
+    say(own ? 'getting ready...' : name === 'pet' ? 'getting the pet...' : 'getting robo...');
     const { ESPLoader, Transport, WebUSBSerialPort } = await import('esptool-js');
     if (device) port = usbPort(WebUSBSerialPort, device);
-    const data = await getRobo();
+    const files = own || await getOurs(name);
     say('connecting to the stick...');
     transport = new Transport(port, false);
     const loader = new ESPLoader({ transport, baudrate: 115200, terminal: { clean() {}, writeLine: t => log(t + '\n'), write: log } });
@@ -131,15 +188,15 @@ $('go').onclick = async () => {
     const chip = await loader.main();
     if (!/ESP32-S3/i.test(chip)) throw new Error('chip');
     $('bar').hidden = false;
-    say("installing, don't unplug him...");
-    await loader.writeFlash({ fileArray: [{ data, address: 0 }], flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: false, compress: true,
-      reportProgress: (i, done, total) => { $('bar').value = done / total * 100; } });
+    say(own ? "flashing, don't unplug it..." : "installing, don't unplug it...");
+    await loader.writeFlash({ fileArray: files, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: false, compress: true,
+      reportProgress: (i, done, total) => { if (files[i].data.length > 100000) $('bar').value = done / total * 100; } });
     await loader.after('hard_reset');
     $('bar').value = 100;
-    say('done! he should be asking for wifi on his screen. if the screen is black, press the power button once.');
+    say(name !== 'robo' ? 'done! if the screen is black, press the power button once.' : "done! if he's new here he'll ask for wifi on his screen. if the screen is black, press the power button once.");
   } catch (e) {
     log('\n' + (e && e.message || e) + '\n');
-    say(e.message === 'download' ? "couldn't download robo. try again in a minute." : e.message === 'chip' ? "that's not a sticks3. unplug other boards and try again."
+    say(e.message === 'download' ? "couldn't download it. try again in a minute." : e.message === 'chip' ? "that's not a sticks3. unplug other boards and try again."
       : "that didn't work. try the green light trick below, then press install again."); offerOther();
   }
   try { if (transport) await transport.disconnect(); } catch (e) {}

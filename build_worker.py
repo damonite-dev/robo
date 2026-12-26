@@ -111,9 +111,9 @@ else:
     m = re.search(r'^const APK = (".*?");', oldsrc, re.M)
     apk = json.loads(m.group(1)) if m else ''
     print('no local apk, kept the packed one' if apk else 'no android apk, /android/robo.apk will 404')
-# robo for the m5stack sticks3 (m5stick/build.py makes the .bin, it's committed): only its build number and install page go in here
-m5 = max((int(f.stem.split('-')[1]) for f in Path('m5stick').glob('robo-*.bin')), default=0)
-assert src.count('__M5__') == 1; src = src.replace('__M5__', json.dumps({'build': m5, 'page': Path('m5stick/install.html').read_text(encoding='utf-8')}))
+# robo for the m5stack sticks3 and the stick pet (m5stick/build.py makes the .bins, they're committed): only the build numbers and install page go in here
+m5, pet = (max((int(f.stem.split('-')[1]) for f in Path('m5stick').glob(n + '-*.bin')), default=0) for n in ('robo', 'pet'))
+assert src.count('__M5__') == 1; src = src.replace('__M5__', json.dumps({'build': m5, 'pet': pet, 'page': Path('m5stick/install.html').read_text(encoding='utf-8')}))
 assert src.count('__TV__') == 1; src = src.replace('__TV__', json.dumps(json.loads(Path('m5stick/tv.json').read_text(encoding='utf-8')), separators=(',', ':')))
 assert src.count('__APK__') == 1; src = src.replace('__APK__', json.dumps(apk))
 assert src.count('__PDZIP__') == 1; src = src.replace('__PDZIP__', json.dumps(pdzip))
