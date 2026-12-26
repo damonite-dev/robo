@@ -729,7 +729,7 @@ void loop() {
         static float size = .6f, mid = 67;
         float wantSize = words ? .34f : mode == IDLE && cleanLook ? .62f : mode == WAITING ? .5f : .54f, wantMid = words ? 33 : mode == WAITING ? 77 : cleanLook ? 67 : 60, k = 1 - expf(-dt / 80);
         size += (wantSize - size) * k; mid += (wantMid - mid) * k;
-        bool zap = plugged && plugAt && !words && mode != LISTENING && mode != WAITING && mode != TALKING; int side = flipped ? 1 : -1;   // the usb end is on the left
+        bool zap = plugged && plugAt && !words && mode != LISTENING && mode != WAITING && mode != TALKING; int side = flipped ? -1 : 1;   // the usb end is on the right, or on the left with the screen flipped
         static float lean = 0; lean += ((zap && t - plugAt < ZAP_MS ? -16 * side : 0) - lean) * k;   // moves over a bit, to make room
         drawFace(t, SW / 2 + lean, mid, size);
         if (zap) drawZap(t - plugAt, charging, side, SW / 2 + lean, mid, size);
