@@ -2,7 +2,7 @@
 
 his face on the little screen, your voice in, his voice out.
 
-to put him on a stick, open [robo.damonite.com/m5stick](https://robo.damonite.com/m5stick) in chrome or edge on a computer. he asks for your wifi on the first start: scan the code on his screen with your phone. 2.4 GHz wifi only.
+to put him on a stick, open [robo.damonite.com/m5stick](https://robo.damonite.com/m5stick) in chrome on a computer or an android phone or tablet. he asks for your wifi on the first start: scan the code on his screen with your phone. 2.4 GHz wifi only.
 
 | button | what it does |
 |---|---|

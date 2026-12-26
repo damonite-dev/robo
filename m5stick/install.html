@@ -23,24 +23,25 @@
   pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; margin-top: 8px; }
 </style>
 <script type="importmap">
-{ "imports": { "esptool-js": "https://unpkg.com/esptool-js@0.8.0/bundle.js" },
-  "integrity": { "https://unpkg.com/esptool-js@0.8.0/bundle.js": "sha384-ZfdPG2WRDSH98HKHpcKaM+H/VydUL8hhGHGRPmZAT1JRyw11kYYECwGT50WblTha" } }
+{ "imports": { "esptool-js": "https://unpkg.com/esptool-js@0.7.1/bundle.js" },
+  "integrity": { "https://unpkg.com/esptool-js@0.7.1/bundle.js": "sha384-R7M5x0+GwSLMKyW/eaOXTpGvndgm3YE4rrdo1TwLYsWwROlpwWUj8X/93NvYLfaH" } }
 </script>
 </head>
 <body>
 <h1>robo for the m5stack sticks3</h1>
-<p>this puts robo on your stick over usb. it replaces whatever is on there now. you need chrome or edge on a computer and a usb-c cable that does data, not just charging.</p>
+<p>this puts robo on your stick over usb. it replaces whatever is on there now. you need chrome on a computer or an android phone or tablet, and a usb-c cable that does data, not just charging. iphones and ipads can't do it.</p>
 <ol>
-  <li>plug the stick into the computer</li>
+  <li>plug the stick into your computer, phone or tablet</li>
   <li>press install and pick the one that says "usb jtag" or "esp32"</li>
   <li>when he's done, scan the code on his screen with your phone and give him your wifi</li>
 </ol>
 <button id="go">install robo</button>
 <progress id="bar" max="100" value="0" hidden></progress>
 <p id="say" role="status"></p>
+<button id="other" hidden>try the other way</button>
 
 <h2>it won't connect?</h2>
-<p>hold the stick's power button while it's plugged in until the green light blinks, let go, then press install again. close anything else that might be using the stick, like arduino or m5burner.</p>
+<p>hold the stick's power button (a small one on the side) while it's plugged in, about 2 seconds, until the green light inside blinks. let go, then press install again. close anything else that might be using the stick, like arduino or m5burner.</p>
 
 <h2>buttons</h2>
 <ul>
@@ -57,22 +58,65 @@
 <script type="module">
 const $ = id => document.getElementById(id), say = t => $('say').textContent = t;
 const log = t => $('log').textContent += t;
-if (!('serial' in navigator)) { $('go').disabled = true; say("this browser can't talk to usb stuff. open this page in chrome or edge on a computer."); }
+// two ways to reach the stick: web serial (computers) and plain usb (android, where web serial only does bluetooth)
+const SERIAL = 'serial' in navigator, USB = 'usb' in navigator, VID = 0x303a;
+const android = /android/i.test(navigator.userAgent) || (/linux/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);   // tablets like to say they're a computer
+let useUsb = USB && (android || !SERIAL);
+if (!SERIAL && !USB) { $('go').disabled = true; say("this browser can't talk to usb stuff. open this page in chrome on a computer or an android phone or tablet."); }
+
+// makes the stick's usb look like a serial port, which is what the flasher expects
+const usbPort = (WebUSBSerialPort, device) => new class extends WebUSBSerialPort {
+  async open({ baudRate = 115200 } = {}) {
+    const d = this.usbDevice;
+    if (d.opened) await this.close();
+    await d.open();
+    if (!d.configuration) await d.selectConfiguration(1);
+    const find = c => d.configuration.interfaces.find(i => i.alternates[0].interfaceClass === c);
+    const control = find(2), data = find(10);   // the two halves of a usb serial port
+    if (!control || !data) throw new Error('no serial port on this usb device');
+    const end = way => data.alternates[0].endpoints.find(e => e.direction === way && e.type === 'bulk').endpointNumber;
+    this.control = control.interfaceNumber; this.interfaceNumber = data.interfaceNumber;
+    this.endpointIn = end('in'); this.endpointOut = end('out');
+    await d.claimInterface(this.control); await d.claimInterface(this.interfaceNumber);
+    await this.setBaudRate(baudRate);
+    this.createStreams();
+  }
+  async ask(request, value, data) {
+    const r = await this.usbDevice.controlTransferOut({ requestType: 'class', recipient: 'interface', request, value, index: this.control }, data);
+    if (r.status !== 'ok') throw new Error('usb said ' + r.status);
+  }
+  async setBaudRate(rate) { const b = new DataView(new ArrayBuffer(7)); b.setUint32(0, rate, true); b.setUint8(6, 8); await this.ask(0x20, 0, b.buffer); }
+  async setSignals({ dataTerminalReady, requestToSend }) {
+    if (dataTerminalReady !== undefined) this.currentDtr = dataTerminalReady;
+    if (requestToSend !== undefined) this.currentRts = requestToSend;
+    await this.ask(0x22, (this.currentDtr ? 1 : 0) | (this.currentRts ? 2 : 0));
+  }
+}(device);
+
+const offerOther = () => $('other').hidden = !(SERIAL && USB);
+$('other').onclick = () => { useUsb = !useUsb; $('go').click(); };
 $('go').onclick = async () => {
-  let port, transport;
-  try { port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] }); }
-  catch (e) { say("no stick picked. if it wasn't in the list, try another cable or the green light trick below."); return; }
+  let port, device, transport;
+  $('other').hidden = true;
+  try {
+    if (useUsb) device = await navigator.usb.requestDevice({ filters: [{ vendorId: VID }] });
+    else port = await navigator.serial.requestPort({ filters: [{ usbVendorId: VID }] });
+  } catch (e) { say("no stick picked. if it wasn't in the list, try the green light trick below, or another cable."); offerOther(); return; }
   $('go').disabled = true; $('log').textContent = '';
   try {
     say('getting robo...');
-    const { ESPLoader, Transport } = await import('esptool-js');
+    const { ESPLoader, Transport, WebUSBSerialPort } = await import('esptool-js');
+    if (device) port = usbPort(WebUSBSerialPort, device);
     const r = await fetch('/m5stick/robo-full.bin');
     if (!r.ok) throw new Error('download');
     const data = new Uint8Array(await r.arrayBuffer());
     if (data[0] !== 0xe9 || data.length < 500000) throw new Error('download');
     say('connecting to the stick...');
     transport = new Transport(port, false);
-    const loader = new ESPLoader({ transport, baudrate: 460800, terminal: { clean() {}, writeLine: t => log(t + '\n'), write: log } });
+    const loader = new ESPLoader({ transport, baudrate: 115200, terminal: { clean() {}, writeLine: t => log(t + '\n'), write: log } });
+    // the flasher asks an s3 for its version at an address only the old esp32 has, which can crash the stick's installer. skip that
+    const detect = loader.detectChip.bind(loader);
+    loader.detectChip = async mode => { await detect(mode); if (loader.chip) loader.chip.getChipRevision = undefined; };
     const chip = await loader.main();
     if (!/ESP32-S3/i.test(chip)) throw new Error('chip');
     $('bar').hidden = false;
@@ -85,7 +129,7 @@ $('go').onclick = async () => {
   } catch (e) {
     log('\n' + (e && e.message || e) + '\n');
     say(e.message === 'download' ? "couldn't download robo. try again in a minute." : e.message === 'chip' ? "that's not a sticks3. unplug other boards and try again."
-      : "that didn't work. try the green light trick below, then press install again.");
+      : "that didn't work. try the green light trick below, then press install again."); offerOther();
   }
   try { if (transport) await transport.disconnect(); } catch (e) {}
   $('go').disabled = false;
