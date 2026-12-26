@@ -14,7 +14,7 @@ to put him on a stick, open [robo.damonite.com/m5stick](https://robo.damonite.co
 
 he dims after a minute, and turns off after 10 if he's on battery. new versions install by themselves when he turns on.
 
-plug him in and electricity runs into his face. while he charges, a little one goes by now and then.
+plug him in and a little electricity runs into his face.
 
 ## tv remote
 

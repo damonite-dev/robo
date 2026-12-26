@@ -437,6 +437,7 @@ static void goToSleep() {
 }
 
 // ---------- wifi setup: robo makes his own wifi, your phone joins it and a page pops up ----------
+#define SETUP_IP "4.3.2.1"                  // looks like a real internet address on purpose: some android phones won't show the page for a 192.168 one
 static bool setupMode = false;
 static DNSServer dns; static WebServer web(80);
 static String setupPass, wifiList; static uint32_t restartAt = 0;
@@ -453,18 +454,23 @@ static void saveWifi() {
     web.send(200, "text/html; charset=utf-8", SAVED_PAGE);
     restartAt = millis() + 1500;
 }
-static void drawSetup() {
+static void drawSetup(bool joined = false) {   // joined = a phone is on his wifi: now the code opens the page, for phones that don't do it by themselves
     canvas.fillSprite(canvas.color888(5, 9, 11));
     canvas.fillRect(4, 8, 119, 119, TFT_WHITE);
-    String qr = "WIFI:T:WPA;S:robo;P:" + setupPass + ";;";
+    String qr = joined ? String("http://" SETUP_IP "/") : "WIFI:T:WPA;S:robo;P:" + setupPass + ";;";
     canvas.qrcode(qr.c_str(), 9, 13, 109);
     canvas.setFont(&fonts::DejaVu12); canvas.setTextDatum(top_left);
     canvas.setTextColor(canvas.color888(0x6d, 0xff, 0xb0)); canvas.drawString("wifi setup", 132, 6);
     canvas.setTextColor(canvas.color888(0x9b, 0xb8, 0xad));
-    canvas.drawString("scan this with", 132, 25); canvas.drawString("your phone or", 132, 39); canvas.drawString("join wifi robo", 132, 53);
-    canvas.drawString("password", 132, 71);
-    canvas.setTextColor(TFT_WHITE); canvas.drawString(setupPass, 132, 85);
-    canvas.setTextColor(canvas.color888(0x9b, 0xb8, 0xad)); canvas.drawString("no page? go to", 132, 103); canvas.drawString("192.168.4.1", 132, 117);
+    if (joined) {
+        canvas.drawString("you're in!", 132, 25); canvas.drawString("no page yet?", 132, 43); canvas.drawString("scan this one", 132, 57); canvas.drawString("or go to", 132, 71);
+        canvas.setTextColor(TFT_WHITE); canvas.drawString(SETUP_IP, 132, 85);
+        canvas.setTextColor(canvas.color888(0x9b, 0xb8, 0xad)); canvas.drawString("turn off mobile", 132, 103); canvas.drawString("data if stuck", 132, 117);
+    } else {
+        canvas.drawString("scan this with", 132, 25); canvas.drawString("your phone or", 132, 39); canvas.drawString("join wifi robo", 132, 53);
+        canvas.drawString("password", 132, 71);
+        canvas.setTextColor(TFT_WHITE); canvas.drawString(setupPass, 132, 85);
+    }
     canvas.pushSprite(0, 0);
 }
 static void startSetup() {
@@ -472,7 +478,7 @@ static void startSetup() {
     M5.Display.setBrightness(120);
     canvas.fillSprite(canvas.color888(5, 9, 11)); canvas.setFont(&fonts::DejaVu12); canvas.setTextDatum(middle_center);
     canvas.setTextColor(canvas.color888(0x6d, 0xff, 0xb0)); canvas.drawString("looking for wifi...", SW / 2, SH / 2); canvas.pushSprite(0, 0);
-    WiFi.mode(WIFI_AP_STA); WiFi.disconnect(); delay(100);
+    WiFi.mode(WIFI_STA); WiFi.disconnect(); delay(100);
     int n = WiFi.scanNetworks();
     wifiList = "";
     for (int i = 0; i < n && i < 25; i++) {
@@ -482,10 +488,14 @@ static void startSetup() {
     }
     if (!wifiList.length()) wifiList = "<option value=\"\">none found, type it below</option>";
     setupPass = String(10000000 + esp_random() % 90000000);   // new one each time, so your real password isn't sent in the open
+    WiFi.scanDelete(); WiFi.mode(WIFI_AP);    // only his own wifi from here, so the phone doesn't get dropped while he looks around
+    IPAddress ip; ip.fromString(SETUP_IP);
+    WiFi.softAPConfig(ip, ip, IPAddress(255, 255, 255, 0), (uint32_t)0, ip);
     WiFi.softAP("robo", setupPass.c_str());
-    dns.start(53, "*", WiFi.softAPIP());
+    WiFi.AP.enableDhcpCaptivePortal();         // tells newer phones there's a page to open
+    dns.start(53, "*", ip);
     web.on("/", HTTP_GET, sendSetupPage); web.on("/save", HTTP_POST, saveWifi);
-    web.onNotFound([] { web.sendHeader("Location", "http://192.168.4.1/"); web.send(302, "text/plain", ""); });   // makes the page pop up by itself
+    web.onNotFound([] { web.sendHeader("Location", "http://" SETUP_IP "/"); web.sendHeader("Cache-Control", "no-store"); web.send(302, "text/html", "<a href=\"http://" SETUP_IP "/\">robo wifi</a>"); });   // makes the page pop up by itself. iphones ignore it if there's no text
     web.begin();
     drawSetup();
 }
@@ -593,7 +603,7 @@ static void checkPlug(uint32_t t) {
     else if (t - chargeAt > 2000) { chargeAt = t; charging = M5.Power.isCharging() == m5::Power_Class::is_charging; }   // stops when he's full
     if (plugged && !seen && !bootOn && (mode == IDLE || mode == SLEEPING) && menuAt < 0) {
         seen = true; plugAt = t; lastActive = t;
-        if (mode == IDLE) { hush(); feel(L_SURPRISED, 500, t); }
+        if (mode == IDLE) { hush(); feel(L_HAPPY, ZAP_MS + 400, t); }
     }
 }
 
@@ -655,6 +665,8 @@ void loop() {
     uint32_t t = millis();
     if (setupMode) {
         dns.processNextRequest(); web.handleClient();
+        static uint32_t lookAt = 0; static bool joined = false;
+        if (t - lookAt > 500) { lookAt = t; bool now = WiFi.softAPgetStationNum() > 0; if (now != joined) { joined = now; drawSetup(joined); } }
         if (restartAt && (int32_t)(t - restartAt) > 0) ESP.restart();
         delay(2);
         return;
@@ -702,7 +714,6 @@ void loop() {
 
     // saves the battery: dims after a minute alone, turns off after 10 if it isn't plugged in
     checkShake(t); checkPlug(t);
-    if (plugAt && t - plugAt > 500 && t - plugAt < 600 && mode == IDLE) feel(L_JOY, ZAP_MS - 200, t);
     static int bright = -1; int want = mode == IDLE || mode == SLEEPING ? (t - lastActive > 60000 ? 35 : 120) : 120;
     if (mode == TALKING || mode == WAITING) lastActive = t;
     if (want != bright) { bright = want; M5.Display.setBrightness(want); }
@@ -718,11 +729,10 @@ void loop() {
         static float size = .6f, mid = 67;
         float wantSize = words ? .34f : mode == IDLE && cleanLook ? .62f : mode == WAITING ? .5f : .54f, wantMid = words ? 33 : mode == WAITING ? 77 : cleanLook ? 67 : 60, k = 1 - expf(-dt / 80);
         size += (wantSize - size) * k; mid += (wantMid - mid) * k;
-        bool zap = plugged && plugAt && !words && mode != LISTENING && mode != WAITING && mode != TALKING; int side = flipped ? -1 : 1;
-        static float lean = 0; lean += ((zap && t - plugAt < ZAP_MS ? -26 * side : 0) - lean) * k;   // moves over a bit, to make room for the bolts
-        float jolt = zap && t - plugAt < 500 ? zapRand(t / 40) * 3 : 0;
-        drawFace(t, SW / 2 + lean + jolt, mid, size);
-        if (zap) drawZap(t, t - plugAt, charging, side, SW / 2 + lean, mid, size);
+        bool zap = plugged && plugAt && !words && mode != LISTENING && mode != WAITING && mode != TALKING; int side = flipped ? 1 : -1;   // the usb end is on the left
+        static float lean = 0; lean += ((zap && t - plugAt < ZAP_MS ? -16 * side : 0) - lean) * k;   // moves over a bit, to make room
+        drawFace(t, SW / 2 + lean, mid, size);
+        if (zap) drawZap(t - plugAt, charging, side, SW / 2 + lean, mid, size);
         canvas.setFont(&fonts::DejaVu12);
         uint32_t c = COLOR_RGB[colorPick];
         if (words) {
