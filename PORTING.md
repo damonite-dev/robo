@@ -52,6 +52,7 @@ send what the person said, get back what robo says. one trip.
 | `Content-Type` | `audio/wav` | |
 | `X-Robo-Device` | what he's running on. he'll know where he lives | `PS Vita` |
 | `X-Robo-Now` | the time where the user is | `Friday 12/4/2026 3:05 PM` |
+| `X-Robo-Tv` | only if your device can send infrared: the tv it's set to (`brand,remote number`) or `none`. tv answers come back with `ir` codes, see `m5stick/robo/ir.h` | `Samsung,0` |
 | `X-Robo-Last` | url-encoded json of the last exchange so follow-ups work | `{"q":"what's 2+2","a":"4!"}` |
 
 **answers:**
