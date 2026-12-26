@@ -93,6 +93,20 @@ const usbPort = (WebUSBSerialPort, device) => new class extends WebUSBSerialPort
   }
 }(device);
 
+// robo himself. from robo's site, and if that's having a bad day, straight from github
+async function getRobo() {
+  const places = [async () => '/m5stick/robo-full.bin',
+    async () => `https://raw.githubusercontent.com/damonite-dev/robo/main/m5stick/robo-${(await (await fetch('/m5stick/version')).text()).trim()}.bin`];
+  for (const place of places) {
+    try {
+      const u = await place(), r = await fetch(u), data = new Uint8Array(await r.arrayBuffer());
+      if (r.ok && data[0] === 0xe9 && data.length > 500000) return data;
+      log(`${u}: ${r.status}, ${data.length} bytes\n`);
+    } catch (e) { log((e && e.message || e) + '\n'); }
+  }
+  throw new Error('download');
+}
+
 const offerOther = () => $('other').hidden = !(SERIAL && USB);
 $('other').onclick = () => { useUsb = !useUsb; $('go').click(); };
 $('go').onclick = async () => {
@@ -107,10 +121,7 @@ $('go').onclick = async () => {
     say('getting robo...');
     const { ESPLoader, Transport, WebUSBSerialPort } = await import('esptool-js');
     if (device) port = usbPort(WebUSBSerialPort, device);
-    const r = await fetch('/m5stick/robo-full.bin');
-    if (!r.ok) throw new Error('download');
-    const data = new Uint8Array(await r.arrayBuffer());
-    if (data[0] !== 0xe9 || data.length < 500000) throw new Error('download');
+    const data = await getRobo();
     say('connecting to the stick...');
     transport = new Transport(port, false);
     const loader = new ESPLoader({ transport, baudrate: 115200, terminal: { clean() {}, writeLine: t => log(t + '\n'), write: log } });
