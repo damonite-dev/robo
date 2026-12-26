@@ -28,7 +28,9 @@ static int mode = IDLE;
 #define TX_MS 900                 // how long one "sending a signal" strain lasts
 static uint32_t txAt = 0;         // when he last fired the ir (set by the ir task)
 static int txSide = -1;           // which way the ir end points; robo.ino sets it from the screen flip
-static float voiceLevel = 0, micLevel = 0;   // how loud he is / you are, for his mouth
+static bool tucked = false;       // he's lying on his face: asleep till someone picks him up
+static float voiceLevel = 0;      // how loud he is, for his mouth
+static bool shoved = false; static float shoveX = 0, shoveY = 0;   // someone's moving him: his eyes go that way, -1 to 1
 
 static float frand(float a, float b) { return a + (b - a) * (rand() / (float)RAND_MAX); }
 
@@ -146,6 +148,7 @@ static void updateFace(uint32_t t, float dt) {
     if (emotion >= 0 && (int32_t)(t - emotionUntil) > 0) emotion = -1;
     int name = emotion >= 0 ? emotion : L_NEUTRAL;
     if (mode == SLEEPING) name = emotion == L_SLEEPY ? L_SLEEPY : L_ASLEEP;
+    if (tucked && mode == IDLE) { name = L_ASLEEP; nextIdle = t + 5000; }
     if (mode == WAITING) { name = L_THINKING; if (!thinkFrom) thinkFrom = t | 1; } else thinkFrom = 0;
     if (mode == LISTENING) name = L_LISTENING;
 
@@ -191,7 +194,6 @@ static void updateFace(uint32_t t, float dt) {
         mouthShown = b >= 900;
     } else faceShown = mouthShown = true;
     if (mode == TALKING) tg[F_MO] = fminf(1, voiceLevel * 9) * 38;
-    if (mode == LISTENING) tg[F_MO] = fminf(1, micLevel * 12) * 22;
     if (mode == WAITING) {   // looks up one way, the other, then squints
         uint32_t step = (t - thinkFrom) % 4400;
         if (step < 2000) { tg[F_X] = 28; tg[F_Y] = -22; tg[F_H] = 92; tg[F_HR] = -34; tg[F_LT] = .1f; tg[F_MX] = 22; tg[F_TILT] = -6; }
@@ -199,6 +201,7 @@ static void updateFace(uint32_t t, float dt) {
         else { tg[F_X] = 0; tg[F_Y] = -4; tg[F_H] = 14; tg[F_HR] = 0; tg[F_W] = 82; tg[F_MW] = 18; tg[F_MX] = 12 + sinf(t / 90.0f) * 5; tg[F_TILT] = -3; }
         nextBlink = t + 900;
     }
+    if (shoved && !bootOn && name != L_ASLEEP && name != L_DIZZY) { tg[F_X] = shoveX * 46; tg[F_Y] = -shoveY * 26; nextGlance = t + 500; nextBlink = t + 700; }
     if (name == L_ASLEEP) {
         tg[F_X] = 0; tg[F_Y] = 18 + sinf(t / 1100.0f) * 4;
         tg[F_MO] = 5 + (sinf(t / 1100.0f) + 1) * 6;
@@ -217,7 +220,7 @@ static void updateFace(uint32_t t, float dt) {
         float tau = mode == WAITING ? 120 : (k == F_X || k == F_Y) ? 55 : 90;
         cur[k] += (tg[k] - cur[k]) * (1 - expf(-dt / tau));
     }
-    breathe = sinf(t / (mode == SLEEPING ? 1100.0f : 750.0f)) * 2.5f;
+    breathe = sinf(t / (mode == SLEEPING || tucked ? 1100.0f : 750.0f)) * 2.5f;
 }
 
 // ---------- drawing: a tiny rasterizer with smooth edges ----------

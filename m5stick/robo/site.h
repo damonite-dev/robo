@@ -49,7 +49,7 @@ static uint32_t sitePinUntil = 0, siteLockUntil = 0, siteQuietUntil = 0;
 static int siteTries = 0, siteViewers = 0;
 static char siteKeys[SITE_KEYS * 32 + 1] = "";               // newest first, 32 letters each
 static uint8_t *siteFrame = nullptr; static size_t siteFrameN = 0; static uint32_t siteFrameNo = 0;
-static char siteState[1024] = ""; static uint32_t siteStateNo = 0;
+static char siteState[3400] = ""; static uint32_t siteStateNo = 0;
 
 static bool siteBefore(uint32_t now, uint32_t until) { return until && (int32_t)(until - now) > 0; }
 

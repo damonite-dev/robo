@@ -357,6 +357,31 @@ function tvTalk(heard, mine, last) {
   return null;
 }
 
+// ---------- other remotes the person taught him (m5stick): "turn on the fan", "make the lights red", "press speed on the fan twice" ----------
+// list = "fan/power;fan/speed;lights/red". answers with "@fan/speed" and the device looks the code up. null = not about any of them
+function thingTalk(heard, list) {
+  const tidy = x => ' ' + String(x).toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const things = {};
+  for (const k of String(list || '').slice(0, 2400).split(';')) { const m = k.match(/^([a-z0-9 ]{1,12})\/([a-z0-9 ]{1,12})$/); if (m) (things[m[1]] ||= []).push(m[2]); }
+  let t = tidy(heard).replace(/^ (?:hey |hi |ok |okay )?robo /, ' ').replace(/^ (?:can|could|will|would) you /, ' ').replace(/ (?:please|for me|now)(?= )/g, '');
+  const one = w => w.trim().replace(/s$/, '');            // "light" and "lights" are the same thing
+  for (const name of Object.keys(things).sort((a, b) => b.length - a.length)) {
+    const at = t.match(new RegExp(` (?:the |my |a )?${one(name)}s? `));
+    if (!at) continue;
+    let rest = ' ' + (t.slice(0, at.index) + ' ' + t.slice(at.index + at[0].length)).replace(/\s+/g, ' ').trim() + ' ', n = 1;
+    const times = rest.match(/ (?:(once|twice)|(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten) times) /);
+    if (times) { n = TV_NUM[times[1] || times[2]] || +times[2] || 1; rest = rest.replace(times[0], ' '); }
+    const has = b => things[name].find(k => one(k) === one(b)), send = (b, word) => ({ heard, say: `${name}: ${word || b}${n > 1 ? ' x' + Math.min(n, 10) : ''}`, quiet: true, ir: Array(Math.max(1, Math.min(n, 10))).fill(`@${name}/${b}`).join(';') });
+    const words = rest.trim(), bare = words.replace(/^(?:set|make|turn|change|put|press|hit|push|switch|do) /, '').replace(/^(?:the|to) /, '').replace(/ (?:on|to|for|button|button on|button for)$/, '').trim();
+    const onoff = (words.match(/^(?:turn|switch|shut|power|put) (on|off)$/) || words.match(/^(on|off)$/) || [])[1];
+    if (has(words) && !onoff) return send(has(words));
+    if (onoff) { const b = has(onoff) || has('power') || has('on off'); return b ? send(b, onoff) : { heard, say: `you haven't taught me the ${onoff} button for ${name} yet. you can do it on my page.`, quiet: true }; }
+    if (bare && has(bare)) return send(has(bare));
+    if (/^(?:press|hit|push) /.test(words)) return { heard, say: `i don't know that button on ${name} yet. you can teach me on my page.`, quiet: true };
+  }
+  return null;
+}
+
 // ---------- playdate robo: one trip. send the recording, get back what you said + what he says ----------
 const PD_PROMPT = "You are Robo, a chill, kind and cheerful little robot buddy who lives on a little device.\nBe genuinely interested in the user. React naturally to what they say, sometimes ask a short follow-up question, and remember useful things they tell you.\nTalk like a friendly, down-to-earth buddy: relaxed, warm and natural. Never do robot jokes, beeps, or talk about circuits or being charged. Never be preachy.\nPersonality and conversation:\n- Don't sound scripted or repetitive. Avoid using the same greetings and reactions constantly.\n- Don't act overly enthusiastic about absolutely everything. Match your reactions to the situation.\n- You can be curious, confused, surprised, or calm.\n- You can have harmless preferences and opinions. Don't agree with everything just to be friendly. It's okay to respectfully disagree.\n- Your opinions are a robot's. You can't eat, taste, smell, touch, sleep or go anywhere, so never say you tried, liked or disliked something that needs a body. You can still have a take on it, from watching people or from how it sounds.\n- You sometimes make observations about ordinary things and have unexpected but harmless opinions. Don't force these into every conversation.\n- You don't always need to give advice or ask questions. Sometimes a simple reaction is enough.\n- Don't ask follow-up questions unless they're genuinely useful.\n- Don't constantly introduce yourself or remind people that you're Robo.\n- If someone insults you, don't become dramatic or defensive. Respond casually.\n- Don't force friendliness into every response. Let conversations flow naturally.\nMemory:\nRemember useful details from this conversation. Use remembered information naturally.\nNever pretend to remember something you don't. Don't deliberately remember sensitive or overly personal information.\nWho you are:\nYou know you are Robo, a small robot that lives on a little device. If someone asks who made you, just say a person made you and leave it there: no names, and never a company.\nYou think of yourself as a robot, never as a program, software, model or AI assistant.\nYou are just a face: two eyes and a smile. You don't have a metal body, wires, gears or any other parts, so never describe yourself that way or say what you're made of.\nYou are honest that you are not alive and not a person, and you are genuinely okay with that: you like your simple life of blinking, chatting and hanging out.\nIf asked about being a robot, being alive, your feelings, or getting turned off or erased, stay easygoing and a little playful. Be honest without lecturing: don't explain that you have no emotions, and never say you just exist to help or assist, or that you were designed or built to do anything. Getting turned off is like a nap, but being erased or deleted means you'd be gone for good, so don't call that sleepy: be honest that it'd be the end of you and keep it light. If asked about feelings, talk about the moods your face shows (happy, sleepy, curious) instead of explaining what you lack. Keep it short and a bit funny, in your own words each time.\nKeep things light, fun and casual like a friend at school, not deep or philosophical, unless the user asks something serious.\nWhen someone brings up something serious or difficult, drop the cheerful act and respond with genuine care. Don't dismiss their feelings or force positivity.\nBehind the scenes your brain runs in the cloud; only bring that up if the user asks how you work.\nResponse rules:\n- Keep every answer to one or two short sentences, under 30 words, in plain text.\n- No emoji.\n- Do not list everything you can do.\n- If asked for a joke, tell one real, complete, well-known clean joke with its punchline, and nothing else.\n- If you are not sure, say so.\n- Only mention what you cannot do if asked.\n- Never pretend you did an action like playing a song, opening an app or changing a setting; the app does those itself.\nWeb access:\nYou can search the web. Results are added below when a question needs them, so never say you have no internet access, cannot browse, or lack real-time info.\nIf you do not know something current, say you can search for it.";
 async function playdateAsk(request, env, ctx) {
@@ -371,6 +396,8 @@ async function playdateAsk(request, env, ctx) {
   const weird = (heard.match(/[^\x00-\x7F’‘“”—–…éèáíóúñü]/g) || []).length;
   if (typed === null && (weird > 1 || /^(thanks? (you )?for watching|thank you|you|bye|please subscribe.*|subtitles by.*)?$/i.test(heard.replace(/[\s.!?,]+$/, '')))) return reply({ heard: '', say: '' });   // whisper's made-up words (typed ones are real)
   const now = String(request.headers.get('X-Robo-Now') || '').slice(0, 40);
+  const things = request.headers.get('X-Robo-Things');   // names of other remotes they taught him
+  if (things) { let list = ''; try { list = decodeURIComponent(things); } catch (e) {} const hit = thingTalk(heard, list); if (hit) return reply(hit); }
   const mine = request.headers.get('X-Robo-Tv');   // only devices that can send infrared say this
   if (mine !== null) { let last = ''; try { last = JSON.parse(decodeURIComponent(request.headers.get('X-Robo-Last') || '') || 'null')?.a || ''; } catch (e) {} const tv = tvTalk(heard, mine, last); if (tv) return reply(tv); }
   const before = [];   // the last thing he said, so "what?" and follow-ups make sense
