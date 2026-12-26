@@ -11,6 +11,7 @@
 #include <WiFi.h>
 #include <time.h>
 #include "face.h"
+#include "loud.h"
 #include "setup_page.h"
 
 #ifndef ROBO_BUILD
@@ -26,17 +27,20 @@ static Preferences prefs;
 
 // ---------- settings (saved in flash) ----------
 static bool voiceOn = true, cleanLook = false, flipped = false;
-static int volume = 3;                      // 1-4. never full blast: the battery can't feed it and the stick reboots
-static const uint8_t VOLUMES[] = { 0, 70, 110, 150, 185 };
+static int volume = 4;                      // 1-4
+static const uint8_t VOLUMES[] = { 0, 80, 120, 155, 188 };
+static uint8_t loudness() {                 // full blast only when he's plugged in: on battery, m5stack says over 75% can make the stick reboot
+    return volume == 4 && M5.Power.getVBUSVoltage() > 4400 ? 255 : VOLUMES[volume];
+}
 static void loadSettings() {
     prefs.begin("robo", false);
     voiceOn = prefs.getBool("voice", true); cleanLook = prefs.getBool("clean", false); flipped = prefs.getBool("flip", false);
-    volume = constrain(prefs.getInt("vol", 3), 1, 4);
+    volume = constrain(prefs.getInt("vol2", 4), 1, 4);
     colorPick = constrain(prefs.getInt("color", 0), 0, NCOLORS - 1); stylePick = constrain(prefs.getInt("eyes", 0), 0, NSTYLES - 1);
 }
 static void saveSettings() {
     prefs.putBool("voice", voiceOn); prefs.putBool("clean", cleanLook); prefs.putBool("flip", flipped);
-    prefs.putInt("vol", volume); prefs.putInt("color", colorPick); prefs.putInt("eyes", stylePick);
+    prefs.putInt("vol2", volume); prefs.putInt("color", colorPick); prefs.putInt("eyes", stylePick);
 }
 
 // ---------- little helpers ----------
@@ -320,11 +324,11 @@ static bool makeWav() {                     // levels it out (the mic is quiet) 
 
 // ---------- voice ----------
 static int16_t *chime;
-static Buf playing; static uint32_t playAt = 0; static bool speaking = false;
+static Buf playing; static uint32_t playAt = 0; static bool speaking = false; static float boost = 1;
 static void play(const int16_t *pcm, size_t n) {
     earsOff();
     if (speaking) M5.Speaker.stop();
-    M5.Speaker.begin(); M5.Speaker.setVolume(VOLUMES[volume]);
+    M5.Speaker.begin(); M5.Speaker.setVolume(loudness());
     M5.Speaker.playRaw(pcm, n, RATE, false, 1, 0);
     playAt = millis(); speaking = true;
 }
@@ -335,10 +339,12 @@ static void stopVoice() {
 static void updateVoice() {
     if (!speaking) return;
     if (millis() - playAt > 60 && !M5.Speaker.isPlaying()) { stopVoice(); return; }
+    static uint32_t plugAt = 0;
+    if (millis() - plugAt > 250) { plugAt = millis(); M5.Speaker.setVolume(loudness()); }   // in case you unplug him mid sentence
     size_t n = playing.len / 2, pos = (size_t)(millis() - playAt) * (RATE / 1000), end = min(n, pos + 400);
     float sum = 0;
     for (size_t i = pos; i < end; i++) sum += abs(((int16_t *)playing.data)[i]);
-    voiceLevel = pos < end ? sum / (end - pos) / 32768 : 0;
+    voiceLevel = pos < end ? sum / (end - pos) / 32768 / boost : 0;
 }
 static size_t chimeN = RATE * 6 / 10;   // the startup sound, same notes as the website
 static void makeChime() {
@@ -430,7 +436,7 @@ static int menuAt = -1; static uint32_t menuTouched = 0;
 static void menuAct() {
     switch (menuAt) {
         case M_VOICE: voiceOn = !voiceOn; break;
-        case M_VOL:   volume = volume % 4 + 1; voiceOn = true; if (mode == TALKING) M5.Speaker.setVolume(VOLUMES[volume]); else if (chime) play(chime, chimeN); break;
+        case M_VOL:   volume = volume % 4 + 1; voiceOn = true; if (mode == TALKING) M5.Speaker.setVolume(loudness()); else if (chime) play(chime, chimeN); break;
         case M_COLOR: colorPick = (colorPick + 1) % NCOLORS; break;
         case M_EYES:  stylePick = (stylePick + 1) % NSTYLES; break;
         case M_CLEAN: cleanLook = !cleanLook; break;
@@ -522,6 +528,7 @@ static void gotAnswer(uint32_t t) {
     int mood = moodOf(gotSay, gotHeard);
     if (voice.len) {
         playing.clear(); playing = voice; voice = Buf();
+        boost = makeLoud((int16_t *)playing.data, playing.len / 2, RATE);
         play((const int16_t *)playing.data, playing.len / 2);
         mode = TALKING; say(gotSay, playing.len / (RATE * 2 / 1000)); feel(mood, playing.len / (RATE * 2 / 1000) + 1200, t);
     } else { say(gotSay); feel(mood, sayMs + 2500, t); }
