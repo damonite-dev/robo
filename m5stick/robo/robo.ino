@@ -3,6 +3,7 @@
 // his face is in face.h, this file is the ears, the voice, the wifi and the buttons.
 #include <M5Unified.h>
 #include <DNSServer.h>
+#include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include <NetworkClientSecure.h>
 #include <Preferences.h>
@@ -14,6 +15,8 @@
 #include "loud.h"
 #include "ir.h"
 #include "setup_page.h"
+#include "site.h"
+#include "page.h"
 
 #ifndef ROBO_BUILD
 #define ROBO_BUILD 0        // build.py sets it. 0 = made by hand, never updates itself
@@ -30,6 +33,8 @@ static Preferences prefs;
 static bool voiceOn = true, cleanLook = false, flipped = false;
 static int volume = 4;                      // 1-4
 static const uint8_t VOLUMES[] = { 0, 80, 120, 155, 188 };
+static int bright = 3;                      // 1-4, only on his wifi page
+static const uint8_t BRIGHTS[] = { 0, 45, 80, 120, 200 };
 static uint8_t loudness() {                 // full blast only when he's plugged in: on battery, m5stack says over 75% can make the stick reboot
     return volume == 4 && M5.Power.getVBUSVoltage() > 4400 ? 255 : VOLUMES[volume];
 }
@@ -37,11 +42,12 @@ static void loadSettings() {
     prefs.begin("robo", false);
     voiceOn = prefs.getBool("voice", true); cleanLook = prefs.getBool("clean", false); flipped = prefs.getBool("flip", false);
     volume = constrain(prefs.getInt("vol2", 4), 1, 4);
+    bright = constrain(prefs.getInt("bright", 3), 1, 4);
     colorPick = constrain(prefs.getInt("color", 0), 0, NCOLORS - 1); stylePick = constrain(prefs.getInt("eyes", 0), 0, NSTYLES - 1);
 }
 static void saveSettings() {
     prefs.putBool("voice", voiceOn); prefs.putBool("clean", cleanLook); prefs.putBool("flip", flipped);
-    prefs.putInt("vol2", volume); prefs.putInt("color", colorPick); prefs.putInt("eyes", stylePick);
+    prefs.putInt("vol2", volume); prefs.putInt("bright", bright); prefs.putInt("color", colorPick); prefs.putInt("eyes", stylePick);
 }
 
 // ---------- little helpers ----------
@@ -177,6 +183,7 @@ static volatile int askStatus = 0; static volatile float backIn = 0; static vola
 static volatile uint32_t askId = 0;         // goes up when you stop him, so an old answer gets ignored
 static uint32_t answerId = 0;
 static uint8_t *wav = nullptr; static size_t wavLen = 0;
+static char typed[SITE_VALUE] = "";         // a question typed on his wifi page, instead of the recording
 static char gotSay[600], gotHeard[300], gotError[200], lastQ[300] = "", lastA[600] = "";
 static Buf voice;
 static NetworkClientSecure tls;
@@ -184,15 +191,64 @@ static HTTPClient http;
 
 // ---------- tv remote. the cloud works out what you meant and sends back the codes, he blinks them ----------
 #define IR_PIN 46
+#define IR_IN  42
 static char tvBrand[32] = "", tvKeys[1200] = ""; static int tvSet = 0, tvOf = 1;   // the remote he uses: "power=NEC 4 8" and so on, a line each
 static char newBrand[32] = "", newKeys[1200] = "", gotIr[700] = ""; static int newSet = 0, newOf = 1; static volatile int newTv = 0;   // 1 = a new remote is here, -1 = couldn't get it
 static QueueHandle_t blinks;
+// the remote you taught him: the same kind of list, under the brand "mine". blinks he has no name for are kept as they are, in a numbered spot
+#define NRAW 12
+struct Raw { uint16_t n; uint16_t us[139]; };
+static char myKeys[1200] = ""; static Raw raws[NRAW];
+enum { LEARN_OFF, LEARN_WAIT, LEARN_AGAIN, LEARN_GOT, LEARN_ODD, LEARN_NONE };
+static volatile int learning = LEARN_OFF; static volatile bool learnStop = false;   // what the ir task is up to. the last three are how it went, until his face has read them
+static char learnKey[12] = "", learnCode[32] = ""; static Raw learnRaw;
+static void learn() {
+    static rmt_data_t in[192]; static uint16_t us[384]; static Raw first; first.n = 0;
+    int how = LEARN_NONE; uint32_t from = millis();
+    if (rmtInit(IR_IN, RMT_RX_MODE, RMT_MEM_NUM_BLOCKS_4, 1000000)) {
+        rmtSetRxMaxThreshold(IR_IN, 12000);   // this long without light = that was all of it
+        rmtSetRxMinThreshold(IR_IN, 2);
+        while (!learnStop && millis() - from < 20000 && how == LEARN_NONE) {
+            size_t got = 192;
+            if (!rmtReadAsync(IR_IN, in, &got)) break;
+            while (!rmtReceiveCompleted(IR_IN) && !learnStop && millis() - from < 20000) delay(10);
+            if (!rmtReceiveCompleted(IR_IN)) break;
+            int n = 0;                      // the receiver pulls the pin low when it sees light
+            for (size_t i = 0; i < got; i++) {
+                if (in[i].duration0 && (n || !in[i].level0)) us[n++] = in[i].duration0;
+                if (in[i].duration1 && (n || !in[i].level1)) us[n++] = in[i].duration1;
+            }
+            n = irTidy(us, n);
+            if (n < 15) continue;           // a flicker, or "still holding the button"
+            if (irRead(us, n, learnCode, sizeof learnCode)) { how = LEARN_GOT; break; }
+            if (n > 139) { how = LEARN_ODD; break; }
+            if (first.n && irSame(first.us, first.n, us, n)) {   // no idea what it is, but it was the same twice: good enough to copy
+                learnRaw.n = n; for (int i = 0; i < n; i++) learnRaw.us[i] = (first.us[i] + us[i]) / 2;
+                strcpy(learnCode, "RAW"); how = LEARN_GOT; break;
+            }
+            first.n = n; memcpy(first.us, us, n * 2); learning = LEARN_AGAIN;
+            delay(700);                     // so holding the button doesn't count as pressing it twice
+        }
+        rmtDeinit(IR_IN);
+    }
+    learning = how;
+}
+static bool irLoad(const char *code, bool toggle, IrFrame &f) {
+    int i;
+    if (sscanf(code, "RAW %d", &i) != 1) return irMake(code, toggle, f);
+    if (i < 0 || i >= NRAW || !raws[i].n) return false;
+    f = IrFrame(); f.n = raws[i].n; memcpy(f.us, raws[i].us, f.n * 2); f.frames = 2;
+    int all = 0; for (int k = 0; k < f.n; k++) all += f.us[k];
+    f.every = max(110, all / 1000 + 30);
+    return true;
+}
 static void irTask(void *) {                // its own task, so his face keeps moving
     char code[32]; bool ready = false, toggle = false; static IrFrame f; static rmt_data_t d[72];
     for (;;) {
         if (xQueueReceive(blinks, code, portMAX_DELAY) != pdTRUE) continue;
+        if (!strcmp(code, "LEARN")) { learn(); continue; }
         toggle = !toggle;                   // some tvs only count a press as new when this bit flips
-        if (!irMake(code, toggle, f)) continue;
+        if (!irLoad(code, toggle, f)) continue;
         if (!ready) ready = rmtInit(IR_PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_2, 1000000);
         if (!ready) continue;
         rmtSetCarrier(IR_PIN, true, false, f.hz, .33f);
@@ -201,13 +257,6 @@ static void irTask(void *) {                // its own task, so his face keeps m
         txAt = millis();                    // his face strains and pushes the signal out while it goes
         for (int i = 0; i < f.frames; i++) { uint32_t t = millis(); rmtWrite(IR_PIN, d, n, 200); int left = f.every - (int)(millis() - t); if (left > 0) delay(left); }
         delay(60);                          // let go of the button for a moment
-    }
-}
-static void blink(const char *codes) {      // "NEC 4 8;NEC 4 8"
-    while (*codes) {
-        char one[32]; size_t n = strcspn(codes, ";");
-        if (n && n < sizeof one) { memcpy(one, codes, n); one[n] = 0; xQueueSend(blinks, one, 0); }
-        codes += n; if (*codes) codes++;
     }
 }
 static bool tvKey(const char *key, char *out, size_t n) {
@@ -219,7 +268,46 @@ static bool tvKey(const char *key, char *out, size_t n) {
     }
     return false;
 }
-static void loadTv() { prefs.getString("tv", tvBrand, sizeof tvBrand); prefs.getString("tvkeys", tvKeys, sizeof tvKeys); tvSet = prefs.getInt("tvset", 0); tvOf = max(1, (int)prefs.getInt("tvof", 1)); }
+static void blink(const char *codes) {      // "NEC 4 8;NEC 4 8", or "@mute" for a button of the remote he uses
+    while (*codes) {
+        char one[32]; size_t n = strcspn(codes, ";");
+        if (n && n < sizeof one) { memcpy(one, codes, n); one[n] = 0; if (one[0] != '@' || tvKey(String(one + 1).c_str(), one, sizeof one)) xQueueSend(blinks, one, 0); }
+        codes += n; if (*codes) codes++;
+    }
+}
+static void loadTv() { prefs.getString("tv", tvBrand, sizeof tvBrand); prefs.getString("tvkeys", tvKeys, sizeof tvKeys); tvSet = prefs.getInt("tvset", 0); tvOf = max(1, (int)prefs.getInt("tvof", 1));
+    prefs.getString("mykeys", myKeys, sizeof myKeys);
+    for (int i = 0; i < NRAW; i++) { char k[8]; snprintf(k, sizeof k, "raw%d", i); if (prefs.getBytesLength(k) != sizeof(Raw) || !prefs.getBytes(k, &raws[i], sizeof(Raw)) || raws[i].n > 139) raws[i].n = 0; }
+}
+static bool keepLearned() {                 // learnKey + learnCode -> his list. false = no room
+    static char next[sizeof myKeys]; size_t o = 0, k = strlen(learnKey); bool used[NRAW] = {}; int old = -1;
+    for (const char *p = myKeys; *p;) {
+        size_t line = strcspn(p, "\n"); bool same = !strncmp(p, learnKey, k) && p[k] == '='; int i;
+        const char *eq = strchr(p, '=');
+        if (eq && sscanf(eq, "=RAW %d", &i) == 1 && i >= 0 && i < NRAW) { if (same) old = i; else used[i] = true; }
+        if (!same) { memcpy(next + o, p, line); o += line; next[o++] = '\n'; }
+        p += line; if (*p) p++;
+    }
+    next[o] = 0;
+    if (!strcmp(learnCode, "RAW")) {
+        int i = old; for (int j = 0; i < 0 && j < NRAW; j++) if (!used[j]) i = j;
+        if (i < 0) return false;
+        raws[i] = learnRaw; char name[8]; snprintf(name, sizeof name, "raw%d", i); prefs.putBytes(name, &raws[i], sizeof(Raw));
+        snprintf(learnCode, sizeof learnCode, "RAW %d", i);
+    }
+    if (o + k + strlen(learnCode) + 3 > sizeof next) return false;
+    snprintf(next + o, sizeof next - o, "%s=%s\n", learnKey, learnCode);
+    strcpy(myKeys, next); prefs.putString("mykeys", myKeys);
+    strcpy(tvBrand, "mine"); strcpy(tvKeys, myKeys); tvSet = 0; tvOf = 1;
+    prefs.putString("tv", tvBrand); prefs.putString("tvkeys", tvKeys); prefs.putInt("tvset", 0); prefs.putInt("tvof", 1);
+    return true;
+}
+static String tvHeader() {                  // "Samsung,0", or "mine power volup,0": the cloud has to know which buttons you taught him
+    if (!tvBrand[0]) return "none";
+    String h = tvBrand;
+    if (!strcmp(tvBrand, "mine")) for (const char *p = tvKeys; *p;) { h += ' '; while (*p && *p != '=') h += *p++; p += strcspn(p, "\n"); if (*p) p++; }
+    return h + "," + tvSet;
+}
 static void checkTv() {                     // a new remote came in
     if (newTv == 1) {
         strlcpy(tvBrand, newBrand, sizeof tvBrand); strlcpy(tvKeys, newKeys, sizeof tvKeys); tvSet = newSet; tvOf = newOf;
@@ -235,7 +323,7 @@ static int request(const char *path, const char *ctype, uint8_t *body, size_t le
     http.setUserAgent("robo-m5stick/1.0");
     http.addHeader("X-Robo-Device", DEVICE);
     if (ctype) http.addHeader("Content-Type", ctype);
-    if (!strcmp(path, "/ask")) http.addHeader("X-Robo-Tv", tvBrand[0] ? String(tvBrand) + "," + tvSet : String("none"));   // says he can do infrared
+    if (!strcmp(path, "/ask")) http.addHeader("X-Robo-Tv", tvHeader());   // says he can do infrared
     if (now.length()) http.addHeader("X-Robo-Now", now);
     if (last.length()) http.addHeader("X-Robo-Last", last);
     uint32_t t0 = millis();
@@ -267,7 +355,10 @@ static void doAsk() {
     uint32_t id = askId;
     Buf out; String last;
     if (lastQ[0] && lastA[0]) last = urlEnc("{\"q\":\"" + jsonEsc(lastQ) + "\",\"a\":\"" + jsonEsc(lastA) + "\"}");
-    askStatus = request("/ask", "audio/wav", wav, wavLen, &out, 20000, 30, clockText(), last);
+    if (typed[0]) {
+        String body = "{\"text\":\"" + jsonEsc(typed) + "\"}";
+        askStatus = request("/ask", "application/json", (uint8_t *)body.c_str(), body.length(), &out, 20000, 30, clockText(), last);
+    } else askStatus = request("/ask", "audio/wav", wav, wavLen, &out, 20000, 30, clockText(), last);
     jsonStr(out.str(), "say", gotSay, sizeof gotSay); jsonStr(out.str(), "heard", gotHeard, sizeof gotHeard); jsonStr(out.str(), "error", gotError, sizeof gotError);
     askTired = jsonTrue(out.str(), "tired"); backIn = jsonNum(out.str(), "backIn");
     jsonStr(out.str(), "ir", gotIr, sizeof gotIr);
@@ -315,6 +406,29 @@ static bool connectWifi() {                 // tries the wifis he knows, newest 
         if (WiFi.status() == WL_CONNECTED) return true;
     }
     return false;
+}
+// ---------- his own page on your wifi: http://robo.local. the server is site.h, the page is page.h ----------
+static QueueHandle_t siteAsks;
+static uint32_t siteNow() { return millis(); }
+static uint32_t siteRandom() { return esp_random(); }   // really random while the wifi is on
+static bool siteDo(const char *key, const char *value) {
+    static SiteAsk a;                       // only the server's task gets here
+    if (strlen(key) >= sizeof a.key) return false;
+    strlcpy(a.key, key, sizeof a.key); strlcpy(a.value, value, sizeof a.value);
+    return xQueueSend(siteAsks, &a, 0) == pdTRUE;
+}
+static void siteSaveKeys(const char *keys) { prefs.putString("site", keys); }
+static void siteTask(void *) {
+    while (!online) delay(200);
+    prefs.getString("site", siteKeys, sizeof siteKeys);
+    if (strlen(siteKeys) % 32) siteKeys[0] = 0;
+    if (!siteStart(ROBO_PAGE)) { vTaskDelete(nullptr); return; }
+    if (MDNS.begin("robo")) MDNS.addService("http", "tcp", 80);
+    for (;;) {
+        int door = siteListen(80);
+        if (door >= 0) { while (siteStep(door)) {} close(door); }
+        delay(1000);
+    }
 }
 static void netTask(void *) {
     tls.useBuiltinCACertBundle();
@@ -505,7 +619,7 @@ static void askForSetup() { prefs.putBool("setup", true); ESP.restart(); }   // 
 static bool plugged = false, charging = false; static uint32_t plugAt = 0;   // see checkPlug
 
 // ---------- the menu ----------
-enum { M_VOICE, M_VOL, M_COLOR, M_EYES, M_CLEAN, M_FLIP, M_TV, M_WIFI, M_DONE, NMENU };
+enum { M_VOICE, M_VOL, M_COLOR, M_EYES, M_CLEAN, M_FLIP, M_TV, M_PAGE, M_WIFI, M_DONE, NMENU };
 static int menuAt = -1; static uint32_t menuTouched = 0;
 // the remote: side button picks, big button presses (hold it to keep going)
 static const char *const TV_KEYS[] = { "power", "volup", "voldown", "mute", "chup", "chdown", "input" };
@@ -533,6 +647,10 @@ static void menuAct() {
         case M_TV:
             if (tvBrand[0]) tvAt = 0; else { menuAt = -1; say("what brand is your tv? hold the button and say: my tv is a samsung."); }
             return;
+        case M_PAGE:
+            menuAt = -1;
+            if (online) siteShowPin(); else say("i need wifi for that. hold the side button to set it up.");
+            return;
         case M_WIFI:  saveSettings(); askForSetup(); return;
         default:      menuAt = -1; return;
     }
@@ -548,8 +666,9 @@ static void drawMenu(uint32_t t) {
     if (!batAt || t - batAt > 5000) { batAt = t; bat = M5.Power.getBatteryLevel(); }
     canvas.setTextColor(dim);
     if (bat >= 0) { snprintf(b, sizeof b, charging ? "charging %d%%" : "battery %d%%", bat); canvas.drawString(b, 6, 117); }
-    if (tvAt >= 0) { canvas.drawString(tvBrand, 6, 22); }
-    for (int i = 0; i < (tvAt >= 0 ? (int)NTV : (int)NMENU); i++) {
+    if (tvAt >= 0) { canvas.drawString(strcmp(tvBrand, "mine") ? tvBrand : "your remote", 6, 22); }
+    int top = max(0, (tvAt >= 0 ? tvAt : menuAt) - 8);   // 9 fit, so it scrolls
+    for (int i = top; i < min(top + 9, tvAt >= 0 ? (int)NTV : (int)NMENU); i++) {
         if (tvAt >= 0) {
             char code[32];
             if (i == T_DONE) strcpy(b, "done"); else if (i == T_NEXT) snprintf(b, sizeof b, "remote %d of %d", tvSet + 1, tvOf);
@@ -562,13 +681,29 @@ static void drawMenu(uint32_t t) {
             case M_CLEAN: snprintf(b, sizeof b, "clean look: %s", cleanLook ? "on" : "off"); break;
             case M_FLIP:  snprintf(b, sizeof b, "flip screen"); break;
             case M_TV:    snprintf(b, sizeof b, "tv remote"); break;
+            case M_PAGE:  snprintf(b, sizeof b, "my page"); break;
             case M_WIFI:  snprintf(b, sizeof b, "wifi setup"); break;
             default:      snprintf(b, sizeof b, "done");
         }
-        int y = 1 + i * 15; bool on = i == (tvAt >= 0 ? tvAt : menuAt), sent = tvAt >= 0 && on && t - tvFlash < 150;
+        int y = 1 + (i - top) * 15; bool on = i == (tvAt >= 0 ? tvAt : menuAt), sent = tvAt >= 0 && on && t - tvFlash < 150;
         if (on) canvas.fillRect(114, y - 1, 126, 15, sent ? dim : mint);
         canvas.setTextColor(on ? canvas.color888(5, 9, 11) : dim); canvas.drawString(b, 119, y + 1);
     }
+}
+
+static void drawPin(const char *pin) {      // someone opened his page (or picked it in the menu)
+    String ip = WiFi.localIP().toString();
+    canvas.fillRect(4, 8, 119, 119, TFT_WHITE);
+    canvas.qrcode((String("http://") + ip + "/#" + pin).c_str(), 9, 13, 109);
+    canvas.setFont(&fonts::DejaVu12); canvas.setTextDatum(top_left);
+    uint32_t c = COLOR_RGB[colorPick], dim = canvas.color888(0x9b, 0xb8, 0xad);
+    canvas.setTextColor(canvas.color888(c >> 16, c >> 8 & 255, c & 255)); canvas.drawString("my page", 130, 6);
+    canvas.setTextColor(dim); canvas.drawString("scan or open", 130, 24);
+    canvas.setTextColor(TFT_WHITE); canvas.drawString("robo.local", 130, 40);
+    if (canvas.textWidth(ip) > SW - 132) canvas.setFont(&fonts::DejaVu9);
+    canvas.drawString(ip, 130, 56); canvas.setFont(&fonts::DejaVu12);
+    canvas.setTextColor(dim); canvas.drawString("pin", 130, 78);
+    canvas.setTextColor(TFT_WHITE); canvas.setFont(&fonts::DejaVu24); canvas.drawString(pin, 130, 94);
 }
 
 // ---------- start ----------
@@ -585,9 +720,10 @@ void setup() {
     String s, p; loadWifi(0, s, p);
     if (!s.length() || prefs.getBool("setup", false)) { prefs.putBool("setup", false); startSetup(); return; }
     makeChime();
-    jobs = xQueueCreate(4, sizeof(Job)); blinks = xQueueCreate(24, 32);
+    jobs = xQueueCreate(4, sizeof(Job)); blinks = xQueueCreate(24, 32); siteAsks = xQueueCreate(6, sizeof(SiteAsk));
     xTaskCreatePinnedToCore(irTask, "ir", 4096, nullptr, 3, nullptr, 0);
     xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 1, nullptr, 0);
+    xTaskCreatePinnedToCore(siteTask, "site", 8192, nullptr, 1, nullptr, 0);
     lastActive = millis(); startPowerOn(millis());
     earsOn();
 }
@@ -628,7 +764,7 @@ static void stopListening(uint32_t t) {
     if (recN < RATE / 3) { mode = IDLE; say("hold the button while you talk"); return; }
     if (!online) { mode = IDLE; say("no wifi right now. hold the side button to set it up."); return; }
     if (asking || !makeWav()) { mode = IDLE; say("one sec, still thinking about the last one. try again."); return; }
-    askDone = 0; asking = true; mode = WAITING; addJob(JOB_ASK);
+    typed[0] = 0; askDone = 0; asking = true; mode = WAITING; addJob(JOB_ASK);
 }
 static void gotAnswer(uint32_t t) {
     asking = false; askDone = 0;
@@ -661,6 +797,91 @@ static void checkShake(uint32_t t) {
     }
 }
 
+// ---------- learning a remote. you pick the button on his page, then press it on the real one ----------
+static const char *const KEY_WORDS[][2] = { { "volup", "volume up" }, { "voldown", "volume down" }, { "chup", "channel up" }, { "chdown", "channel down" } };
+static const char *keyWords(const char *key) { for (auto &w : KEY_WORDS) if (!strcmp(w[0], key)) return w[1]; return key; }
+static void startLearning(const char *key) {
+    size_t n = strlen(key);
+    if (mode != IDLE || learning || !n || n >= sizeof learnKey) return;
+    for (size_t i = 0; i < n; i++) if (!islower((uint8_t)key[i]) && !isdigit((uint8_t)key[i])) return;
+    stopVoice();                            // his ir eye doesn't work while the speaker is on
+    menuAt = tvAt = -1; strlcpy(learnKey, key, sizeof learnKey); learnStop = false; learning = LEARN_WAIT;
+    char code[32] = "LEARN"; if (xQueueSend(blinks, code, 0) != pdTRUE) { learning = LEARN_OFF; return; }
+    char b[120]; snprintf(b, sizeof b, "point your remote at me from about a foot away and press %s.", keyWords(key)); say(b);
+}
+static void checkLearning(uint32_t t) {
+    static int was = LEARN_OFF; int now = learning; char b[120];
+    if (!now) { was = now; return; }
+    lastActive = t;
+    if (now == LEARN_WAIT || now == LEARN_AGAIN) {
+        if (now != was && now == LEARN_AGAIN) say("almost. let go, then press it one more time.");
+        if (mode == IDLE) { textUntil = 0; if (emotion < 0) feel(L_LISTENING, 1000, t); } else learnStop = true;
+        was = now; return;
+    }
+    was = learning = LEARN_OFF;
+    if (learnStop) return;                  // you started talking to him instead
+    if (now == LEARN_GOT && keepLearned()) { snprintf(b, sizeof b, "got it, that's %s.", keyWords(learnKey)); say(b); feel(L_JOY, 2000, t); }
+    else { say(now == LEARN_GOT ? "my remote is full, i can't fit that one." : now == LEARN_ODD ? "that one's too weird for me to copy." : "i didn't see anything. try again a bit closer?"); feel(L_CONFUSED, 2500, t); }
+}
+
+// ---------- what people press on his page ----------
+static void siteAct(const SiteAsk &a, uint32_t t) {
+    auto is = [&](const char *k) { return !strcmp(a.key, k); };
+    int n = atoi(a.value); bool on = n != 0;
+    lastActive = t;
+    if (is("teach")) { startLearning(a.value); return; }
+    if (is("poke")) { if (mode == IDLE) poke(t); return; }
+    if (is("key")) { char code[32]; if (tvKey(a.value, code, sizeof code)) blink(code); return; }
+    if (is("say")) {
+        if (mode == SLEEPING) { sleepWords("still napping."); feel(L_SLEEPY, 1800, t); return; }
+        if (mode == LISTENING || mode == WAITING || asking || !a.value[0]) return;
+        if (!online) { say("no wifi right now. hold the side button to set it up."); return; }
+        askId = askId + 1; stopVoice(); hush(); menuAt = tvAt = -1; bootOn = false;
+        strlcpy(typed, a.value, sizeof typed);
+        askDone = 0; asking = true; mode = WAITING; addJob(JOB_ASK);
+        return;
+    }
+    if (is("brand") || is("next")) {
+        if (asking || newTv || learning) return;   // the internet side is using these right now
+        if (is("next")) { if (tvOf < 2) return; strlcpy(newBrand, tvBrand, sizeof newBrand); newSet = (tvSet + 1) % tvOf; newOf = tvOf; }
+        else if (!a.value[0]) { newBrand[0] = newKeys[0] = 0; newSet = 0; newOf = 1; newTv = 1; return; }
+        else if (!strcmp(a.value, "mine")) { strcpy(newBrand, "mine"); strcpy(newKeys, myKeys); newSet = 0; newOf = 1; newTv = 1; return; }
+        else {
+            char b[32]; int set, of;
+            if (sscanf(a.value, "%31[^,],%d,%d", b, &set, &of) != 3 || of < 1 || of > 99 || set < 0 || set >= of) return;
+            strlcpy(newBrand, b, sizeof newBrand); newSet = set; newOf = of;
+        }
+        if (online) addJob(JOB_TV); else feel(L_CONFUSED, 1200, t);
+        return;
+    }
+    if (is("voice")) voiceOn = on;
+    else if (is("clean")) cleanLook = on;
+    else if (is("flip")) { flipped = on; M5.Display.setRotation(flipped ? 3 : 1); }
+    else if (is("color")) colorPick = constrain(n, 0, NCOLORS - 1);
+    else if (is("eyes")) stylePick = constrain(n, 0, NSTYLES - 1);
+    else if (is("bright")) bright = constrain(n, 1, 4);
+    else if (is("volume")) { volume = constrain(n, 1, 4); voiceOn = true; if (mode == TALKING) M5.Speaker.setVolume(loudness()); else if (mode == IDLE && chime && !learning) play(chime, chimeN); }
+    else return;
+    saveSettings();
+}
+static void siteUpdate(uint32_t t) {        // hands his screen and settings to whoever is looking
+    static uint32_t screenAt = 0, stateAt = 0, batAt = 0; static int bat = -1, was = 0;
+    int now = siteWatching();
+    if ((now > 0) != (was > 0)) WiFi.setSleep(now == 0);   // the wifi naps between packets to save battery, which makes his face stutter
+    was = now;
+    if (!now) return;
+    if (t - screenAt >= 80) { screenAt = t; siteSendScreen(FB, SW * SH); }
+    if (t - stateAt < 200) return;
+    stateAt = t;
+    if (!batAt || t - batAt > 5000) { batAt = t; bat = M5.Power.getBatteryLevel(); }
+    char keys[320] = " "; size_t k = 1;     // the buttons this remote has
+    for (const char *p = tvKeys; *p && k < sizeof keys - 16;) { while (*p && *p != '=' && k < sizeof keys - 2) keys[k++] = *p++; keys[k++] = ' '; keys[k] = 0; p += strcspn(p, "\n"); if (*p) p++; }
+    char js[900];
+    snprintf(js, sizeof js, "{\"voice\":%d,\"volume\":%d,\"bright\":%d,\"color\":%d,\"eyes\":%d,\"clean\":%d,\"flip\":%d,\"tv\":\"%s\",\"set\":%d,\"of\":%d,\"keys\":\"%s\",\"learn\":\"%s\",\"bat\":%d,\"charging\":%d,\"plugged\":%d,\"build\":%ld}",
+        voiceOn, volume, bright, colorPick, stylePick, cleanLook, flipped, jsonEsc(tvBrand).c_str(), tvSet, tvOf, keys, learning ? learnKey : "", bat, charging, plugged, (long)ROBO_BUILD);
+    siteSendState(js);
+}
+
 void loop() {
     M5.update();
     uint32_t t = millis();
@@ -680,6 +901,11 @@ void loop() {
     if (down || M5.BtnB.wasPressed()) lastActive = t;
     if (M5.BtnB.wasHold()) askForSetup();
     if (M5.BtnB.wasClicked() && mode != LISTENING) { if (tvAt >= 0) tvAt = (tvAt + 1) % NTV; else menuAt = menuAt < 0 ? 0 : (menuAt + 1) % NMENU; menuTouched = t; }
+    char pin[5]; bool pinUp = sitePinShowing(pin) && (mode == IDLE || mode == SLEEPING) && menuAt < 0 && !bootOn;
+    if (pinUp) {
+        lastActive = t;
+        if (down) { siteHidePin(60000); down = false; mode == SLEEPING ? sleepWords("still napping.") : hush(); }   // go away: nobody can make it pop up again for a minute
+    }
     if (menuAt >= 0) {
         static uint32_t again = 0;
         if (down) { if (tvAt >= 0) { again = t + 500; tvPress(t); } else menuAct(); menuTouched = t; }
@@ -692,6 +918,12 @@ void loop() {
     if (mode == LISTENING && up && !letGoAt) letGoAt = t | 1;
     pullMic();
     if (mode == LISTENING && ((letGoAt && t - letGoAt > 120) || recN + CHUNK > REC_MAX)) stopListening(t);   // a tiny bit longer, so your last word isn't cut off
+
+    // his page
+    static SiteAsk act;
+    while (xQueueReceive(siteAsks, &act, 0) == pdTRUE) siteAct(act, t);
+
+    checkLearning(t);
 
     // answers and voice
     if (newTv && !asking) checkTv();
@@ -715,9 +947,9 @@ void loop() {
 
     // saves the battery: dims after a minute alone, turns off after 10 if it isn't plugged in
     checkShake(t); checkPlug(t);
-    static int bright = -1; int want = mode == IDLE || mode == SLEEPING ? (t - lastActive > 60000 ? 35 : 120) : 120;
+    static int lit = -1; int full = BRIGHTS[bright], want = (mode == IDLE || mode == SLEEPING) && t - lastActive > 60000 ? min(35, full / 2) : full;
     if (mode == TALKING || mode == WAITING) lastActive = t;
-    if (want != bright) { bright = want; M5.Display.setBrightness(want); }
+    if (want != lit) { lit = want; M5.Display.setBrightness(want); }
     static uint32_t powerAt = 0;
     if (t - lastActive > 600000 && t - powerAt > 10000) { powerAt = t; int mv = M5.Power.getVBUSVoltage(); if (mv >= 0 && mv < 4000) M5.Power.powerOff(); }
 
@@ -725,6 +957,7 @@ void loop() {
     updateFace(t, dt);
     uint16_t bg = px565(RGB_BG); for (int i = 0; i < SW * SH; i++) FB[i] = bg;
     if (menuAt >= 0) drawMenu(t);
+    else if (pinUp && sitePinShowing(pin)) drawPin(pin);
     else {
         bool words = lineN > 0 && mode != LISTENING && mode != WAITING;
         static float size = .6f, mid = 67;
@@ -758,5 +991,6 @@ void loop() {
         }
     }
     canvas.pushSprite(0, 0);
+    siteUpdate(t);
     uint32_t took = millis() - t; if (took < 25) delay(25 - took);
 }

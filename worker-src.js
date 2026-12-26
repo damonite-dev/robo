@@ -302,7 +302,10 @@ function tvTalk(heard, mine, last) {
   const t = ' ' + heard.toLowerCase().replace(/\bt\.\s?v\.?|\b(television|telly)\b/g, 'tv').replace(/\bi\.\s?r\.?/g, 'ir').replace(/\bl\.\s?g\.?/g, 'lg').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(hey |hi |ok )?robo /, '').replace(/^(can|could|will) you (please )?|^please | please$| for me$/g, '') + ' ';
   const about = /\btv\b/.test(t), words = t.trim();
   let [brand, set] = String(mine || '').split(','); set = parseInt(set, 10) || 0;
-  if (!Object.hasOwn(TV, brand)) { brand = ''; set = 0; }
+  // "mine power volup": a remote the person taught him. the codes only live on his device, so he gets "@volup" back and looks it up
+  const taught = /^mine( [a-z0-9]{1,11}){0,40}$/.test(brand) ? Object.fromEntries(brand.split(' ').slice(1).map(k => [k, '@' + k])) : null;
+  if (taught) { brand = 'mine'; set = 0; } else if (!Object.hasOwn(TV, brand)) { brand = ''; set = 0; }
+  const remotes = b => b === 'mine' ? [taught] : TV[b];
   const m = t.match(TV_IS) || t.match(TV_OF) || (/what brand/i.test(last || '') && t.match(new RegExp(`^ (?:its |it is |um |uh )?(?:an? )?${TV_BRAND} $`))), named = m && TV_NAMES[m.slice(1).find(Boolean)];
   const fresh = named && named !== brand;
   if (named) { set = fresh ? 0 : set; brand = named; }
@@ -327,28 +330,30 @@ function tvTalk(heard, mine, last) {
     if (!hit && brand && only('(?:turn|switch|shut) it (?:on|off)')) hit = 'power';
     if (hit) keys = Array(Math.min(20, /^(vol|ch)/.test(hit) ? +n || (hit.startsWith('vol') ? 3 : 1) : 1)).fill(hit);
   }
-  const done = (say, more) => ({ heard, say, quiet: true, ...(brand ? { tv: brand, tvSet: set, tvOf: TV[brand].length } : {}), ...more });
+  const done = (say, more) => ({ heard, say, quiet: true, ...(brand ? { tv: brand, tvSet: set, tvOf: remotes(brand).length } : {}), ...more });
   // that remote was no good: the next one, and try its power button
   const tvLast = /\b(tv|remote)\b/i.test(last || '');
   if (!hit && brand && !fresh && (/\b(next|another|other|different) (?:tv |ir )?(remote|codes?|files?)\b/.test(t) || (tvLast && /\b(didnt|not|doesnt|isnt|wont) (do anything|work|working)\b|^nothing happened$/.test(words)))) {
-    if (TV[brand].length < 2) return done(`that's the only ${brand} tv remote i know. point me right at the tv and try again.`);
-    set = (set + 1) % TV[brand].length;
-    return done(`trying ${brand} tv remote ${set + 1} of ${TV[brand].length}. did the tv do something?`, { ir: TV[brand][set].power });
+    if (taught && brand === 'mine') return done("this is the remote you taught me, so there's no next one. you can teach me that button again on my page.");
+    if (remotes(brand).length < 2) return done(`that's the only ${brand} tv remote i know. point me right at the tv and try again.`);
+    set = (set + 1) % remotes(brand).length;
+    return done(`trying ${brand} tv remote ${set + 1} of ${remotes(brand).length}. did the tv do something?`, { ir: remotes(brand)[set].power });
   }
   if (keys) {
     if (!brand) return done("what brand is your tv? say it like: my tv is a samsung.");
-    const codes = keys.map(k => TV[brand][set]?.[k]);
+    const codes = keys.map(k => remotes(brand)[set]?.[k]);
+    if (codes.some(c => !c) && brand === 'mine') return done("you haven't taught me that button yet. you can do it on my page.");
     if (codes.some(c => !c)) return done(`my ${brand} tv remote doesn't have that button.`);
     const times = keys.length > 1 && !ch ? ' x' + keys.length : '';
-    return done(`${brand} tv: ${TV_SAYS[hit] || hit}${times}`, { ir: codes.join(';') });
+    return done(`${brand === 'mine' ? 'your' : brand} tv: ${TV_SAYS[hit] || hit}${times}`, { ir: codes.join(';') });
   }
   if (named && (/\b(ir|infrared|remote|codes?|files?)\b/.test(t) || TV_IS.test(t) || /\b(have|got|use|using|set|its|this is)\b/.test(t) || /what brand/i.test(last || '') || /^(my |an? )?(\w+ ){1,2}tv$/.test(words)) && !/^(what|whats|why|who|how|is|are|should|which|do|does|did)\b/.test(words)) {
-    const c = TV[brand].length;
+    const c = remotes(brand).length;
     return done(`got ${c > 1 ? c + ' ' + brand + ' tv remotes' : 'the ' + brand + ' tv remote'}. point me at the tv and say "turn on the tv".` + (c > 1 ? ' if nothing happens, say "try the next remote".' : ''));
   }
   const odd = words.match(/^my tv is an? (\w+)(?: tv)?$/) || words.match(/^(?:get|download|find|use) (?:me )?(?:the )?(?:an? )?(?:ir |infrared |remote )?(?:files?|codes?) for (?:an? |my )?(\w+)(?: tv)?$/) || words.match(/^(?:get|download|find|use) (?:the )?(\w+) (?:tv )?(?:ir|infrared) (?:files?|codes?)$/);
   if (odd && !/^(big|small|tiny|huge|new|old|smart|good|bad|broken|flat|cheap|mess|my|the|tv|it)$/.test(odd[1])) return done(`i don't have a remote for ${odd[1]} tvs. if it's sold under another name, try that one.`);
-  if (/\byou (control|work|use|be|do) .*\b(tv|remote)\b|\b(tv|ir) remote\b.*\b(how|help)\b|^(tv remote|ir files|get ir files)$/.test(t.trim()) || /^(control|work|be) (?:the |my |a )?tv(?: remote)?$/.test(words)) return done(brand ? `yep, i'm set up for your ${brand} tv. say "turn on the tv" or "volume up".` : 'yep, i can be your tv remote. what brand is it? say it like: my tv is a samsung.');
+  if (/\byou (control|work|use|be|do) .*\b(tv|remote)\b|\b(tv|ir) remote\b.*\b(how|help)\b|^(tv remote|ir files|get ir files)$/.test(t.trim()) || /^(control|work|be) (?:the |my |a )?tv(?: remote)?$/.test(words)) return done(brand ? `yep, i'm set up for your ${brand === 'mine' ? '' : brand + ' '}tv. say "turn on the tv" or "volume up".` : 'yep, i can be your tv remote. what brand is it? say it like: my tv is a samsung.');
   return null;
 }
 

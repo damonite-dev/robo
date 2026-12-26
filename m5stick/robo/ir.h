@@ -70,3 +70,64 @@ static bool irMake(const char *code, bool toggle, IrFrame &f) {
     if (!(f.n & 1)) f.n--;                  // the dark at the end is just waiting
     return f.n > 0;
 }
+
+// ---------- the other way around: blinks from a real remote -> a code, so he can learn yours ----------
+// tries every kind it could be, makes the blinks for that guess, and only believes the one that matches what he saw
+static bool irNear(int a, int b) { int d = a > b ? a - b : b - a; return d <= 180 + b / 5; }   // receivers stretch the light part by 100us or so
+static int irTidy(uint16_t *us, int n) {    // only the first round: remotes repeat themselves after a long dark
+    for (int i = 1; i < n; i += 2) if (us[i] > 5500) return i;
+    return n & 1 ? n : n - 1;
+}
+static bool irRead(const uint16_t *us, int n, char *out, size_t size) {
+    static IrFrame f; long best = -1;
+    auto guess = [&](const char *p, unsigned a, unsigned c, bool toggle) {
+        char code[32]; snprintf(code, sizeof code, "%s %X %X", p, a, c);
+        if (!irMake(code, toggle, f) || f.n != n) return;
+        long off = 0;
+        for (int i = 0; i < n; i++) { if (!irNear(us[i], f.us[i])) return; off += us[i] > f.us[i] ? us[i] - f.us[i] : f.us[i] - us[i]; }
+        if (best < 0 || off < best) { best = off; snprintf(out, size, "%s", code); }
+    };
+    auto bits = [&](int count, bool light, int over) {   // the light or dark parts after the start, long = 1
+        uint64_t v = 0;
+        for (int i = 0; i < count && 2 + 2 * i + (light ? 0 : 1) < n; i++) if (us[2 + 2 * i + (light ? 0 : 1)] > over) v |= 1ull << i;
+        return v;
+    };
+    if (n == 67) {
+        uint32_t v = (uint32_t)bits(32, false, 1100);
+        guess("NEC", v & 0xFF, v >> 16 & 0xFF, false);
+        if (best < 0) guess("NECext", v & 0xFFFF, v >> 16, false);
+        guess("Samsung32", v & 0xFF, v >> 16 & 0xFF, false);
+        guess("Pioneer", v & 0xFF, v >> 16 & 0xFF, false);
+    } else if (n == 51) {
+        uint32_t v = (uint32_t)bits(24, false, 1500);
+        guess("RCA", v & 0xF, v >> 4 & 0xFF, false);
+    } else if (n == 99) {
+        uint64_t v = bits(48, false, 860); uint8_t b[6]; for (int i = 0; i < 6; i++) b[i] = (uint8_t)(v >> (8 * i));
+        guess("Kaseikyo", (unsigned)(b[4] >> 6) << 24 | (unsigned)b[1] << 16 | (unsigned)b[0] << 8 | (b[2] >> 4) << 4 | (b[3] & 0xF), b[3] >> 4 | (b[4] & 0x3F) << 4, false);
+    } else if (n == 25 || n == 31 || n == 41) {
+        int count = (n - 1) / 2; uint32_t v = 0;
+        for (int i = 0; i < count; i++) if (us[2 + 2 * i] > 900) v |= 1u << i;
+        guess(count == 12 ? "SIRC" : count == 15 ? "SIRC15" : "SIRC20", v >> 7, v & 0x7F, false);
+    }
+    if (n <= 45) {             // the half light, half dark kinds: lay them out in equal steps
+        for (int kind = 0; kind < 2; kind++) {
+            int step = kind ? 444 : 889, k = 0; uint8_t lit[48] = { 0 };
+            if (!kind) k = 1;               // rc5 starts with a dark half nobody can see
+            for (int i = kind ? 2 : 0; i < n; i++) { int m = (us[i] + step / 2) / step; while (m-- > 0 && k < 48) lit[k++] = !(i & 1); }
+            uint32_t v = 0;
+            if (!kind) {
+                for (int i = 0; i < 14; i++) v = v << 1 | lit[2 * i + 1];
+                guess(v >> 12 & 1 ? "RC5" : "RC5X", v >> 6 & 0x1F, v & 0x3F, v >> 11 & 1);
+            } else {
+                for (int i = 0; i < 21; i++) v = v << 1 | lit[i < 4 ? 2 * i : i == 4 ? 8 : 12 + 2 * (i - 5)];
+                guess("RC6", v >> 8 & 0xFF, v & 0xFF, v >> 16 & 1);
+            }
+        }
+    }
+    return best >= 0;
+}
+static bool irSame(const uint16_t *a, int an, const uint16_t *b, int bn) {
+    if (an != bn) return false;
+    for (int i = 0; i < an; i++) if (!irNear(a[i], b[i])) return false;
+    return true;
+}
