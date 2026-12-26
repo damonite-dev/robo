@@ -39,6 +39,14 @@ for folder in sorted(p for p in (Path(sys.argv[1]) / 'TVs').iterdir() if p.is_di
     for files in sorted(same.values(), key=len, reverse=True)[:8]:
         remotes.append({k: Counter(r[k] for r in files if k in r).most_common(1)[0][0] for k in KEYS if any(k in r for r in files)})
     if remotes: brands[folder.name.replace('_', ' ')] = remotes
+# Roku "TVs" are made by several brands; offer their code sets as one Roku remote, most common first.
+# Roku-brand TVs / Roku players use NECext address 0x586 (from Flipper-IRDB Streaming_Devices/Roku).
+roku586 = {'power': 'NECext 586 F00F', 'ok': 'NECext 586 E718', 'up': 'NECext 586 BD42', 'down': 'NECext 586 BC43', 'left': 'NECext 586 E916', 'right': 'NECext 586 EA15', 'volup': 'NECext 586 F30C', 'voldown': 'NECext 586 F20D', 'back': 'NECext 586 E41B', 'home': 'NECext 586 EB14'}
+roku, seen = [], set()
+for src in ([brands['TCL'][0]] if 'TCL' in brands else []) + [roku586] + [brands[b][0] for b in ('Hisense', 'Element') if b in brands]:
+    if src['power'] not in seen: roku.append(src); seen.add(src['power'])
+if roku: brands['Roku'] = roku
+
 out = Path(__file__).resolve().parent / 'tv.json'
 out.write_text('{\n' + ',\n'.join(f'{json.dumps(b)}: {json.dumps(r, separators=(",", ":"))}' for b, r in brands.items()) + '\n}\n', encoding='utf-8')
 print(len(brands), 'brands,', sum(map(len, brands.values())), 'remotes,', out.stat().st_size // 1024, 'KB')
