@@ -678,6 +678,24 @@ async function alexa(request, env, ctx, url) {
 }
 
 // ---------- the door ----------
+// the sticks3 .bin. github sometimes says no to cloudflare (too many people asking from there), so there's a second place to get it, and a copy is kept
+async function m5bin(ctx) {
+  const key = new Request('https://robo-m5.cache/' + M5.build), hit = await caches.default.match(key);
+  if (hit) return hit.arrayBuffer();
+  const file = `m5stick/robo-${M5.build}.bin`;
+  for (const u of [`https://raw.githubusercontent.com/damonite-dev/robo/main/${file}`, `https://cdn.jsdelivr.net/gh/damonite-dev/robo@main/${file}`]) {
+    try {
+      const r = await fetch(u, { headers: { 'User-Agent': 'robo' } });
+      if (!r.ok) { console.log('m5 bin', r.status, u); continue; }
+      const all = await r.arrayBuffer();
+      if (all.byteLength < 500000 || new Uint8Array(all, 0, 1)[0] !== 0xe9) continue;
+      ctx.waitUntil(caches.default.put(key, new Response(all, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'public, max-age=2592000' } })));
+      return all;
+    } catch (e) { console.log('m5 bin', u, String(e)); }
+  }
+  return null;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url), path = url.pathname;
@@ -738,10 +756,10 @@ export default {
       if (path === '/m5stick' || path === '/m5stick/') return new Response(M5.page, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       if (path === '/m5stick/version') return new Response(String(M5.build), { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' } });
       if (path === '/m5stick/robo-full.bin' || path === '/m5stick/robo.bin') {
-        const r = await fetch(`https://raw.githubusercontent.com/damonite-dev/robo/main/m5stick/robo-${M5.build}.bin`);
-        if (!r.ok) return new Response('not up yet', { status: 404 });
+        const all = await m5bin(ctx);
+        if (!all) return new Response('not up yet', { status: 503 });
         // full = everything, for a new stick. robo.bin = just the app (it starts at 0x10000), for updating one that already has him
-        const all = await r.arrayBuffer(), full = path === '/m5stick/robo-full.bin', out = full ? all : all.slice(0x10000);
+        const full = path === '/m5stick/robo-full.bin', out = full ? all : all.slice(0x10000);
         return new Response(out, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(out.byteLength), 'Content-Disposition': `attachment; filename="${full ? 'robo-full.bin' : 'robo.bin'}"`, 'Cache-Control': 'no-cache' } });
       }
       if (path === '/android/robo.apk') return APK ? new Response(fromB64(APK), { headers: { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="robo.apk"', 'Cache-Control': 'max-age=3600' } }) : new Response('not built yet', { status: 404 });
