@@ -281,9 +281,9 @@ async function speak(request, env, ctx, pcm, given) {
   const key = new Request('https://robo-voice.cache/' + speaker + '/' + encodeURIComponent(words.toLowerCase()));
   const old = await cache.match(key);
   if (old) return new Response(await old.arrayBuffer(), { headers: { 'Content-Type': type, ...CORS } });   // whole thing at once: the playdate needs a real Content-Length
-  if (await voiceUsed() >= VOICE_BUDGET) return reply({ error: 'his voice is resting for today, the words still work', resting: true }, 503);
+  if (await voiceUsed() >= VOICE_BUDGET) return reply({ error: 'his voice is resting for today, the words still work', resting: true, backIn: Math.round((Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1) - Date.now()) / 1000) }, 503);
   chargeVoice(request, env, ctx);   // only new lines cost (the cache hit above returned already)
-  const fresh = await voice(env, words, pcm);
+  const fresh = await voice(env, words, pcm).catch(e => { if (OUT.test(e.message)) throw e; return voice(env, words, pcm); });   // it hiccups sometimes, so one more try
   addVoiceUse(ctx, voiceNeurons(env, words));
   const bytes = await fresh.arrayBuffer();
   ctx.waitUntil(cache.put(key, new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=2592000' } })));

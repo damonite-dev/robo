@@ -10,10 +10,12 @@
 #include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <driver/gpio.h>
 #include <time.h>
 #include "face.h"
 #include "loud.h"
 #include "ir.h"
+#include "roku.h"
 #include "motion.h"
 #include "wake.h"
 #include "setup_page.h"
@@ -189,6 +191,7 @@ static volatile uint32_t askId = 0;         // goes up when you stop him, so an 
 static uint32_t answerId = 0;
 static uint8_t *wav = nullptr; static size_t wavLen = 0;
 static char typed[SITE_VALUE] = "";         // a question typed on his wifi page, instead of the recording
+static volatile int voiceRest = 0;          // his voice is used up for today: seconds till it's back
 static char gotSay[600], gotHeard[300], gotError[200], lastQ[300] = "", lastA[600] = "";
 static Buf voice;
 static NetworkClientSecure tls;
@@ -243,25 +246,49 @@ static bool irLoad(const char *code, bool toggle, IrFrame &f) {
     int i;
     if (sscanf(code, "RAW %d", &i) != 1) return irMake(code, toggle, f);
     if (i < 0 || i >= NRAW || !raws[i].n) return false;
-    f = IrFrame(); f.n = raws[i].n; memcpy(f.us, raws[i].us, f.n * 2); f.frames = 2;
+    f = IrFrame(); f.n = raws[i].n; memcpy(f.us, raws[i].us, f.n * 2); f.frames = 3;
     int all = 0; for (int k = 0; k < f.n; k++) all += f.us[k];
     f.every = max(110, all / 1000 + 30);
     return true;
 }
+// a roku tv on your wifi gets the button that way instead, then pointing doesn't matter
+static uint32_t rokuIp = 0; static volatile int rokuSays = 0; static volatile bool rokuLook = true;   // rokuSays: 200 = works, 403 = the tv doesn't allow it, 0 = none
+static bool tvKeyOf(const char *code, char *out, size_t n) {   // the other way around: which button is this code
+    size_t k = strlen(code);
+    for (const char *p = tvKeys; *p;) {
+        size_t line = strcspn(p, "\n"), name = strcspn(p, "=");
+        if (name < line && line - name - 1 == k && !strncmp(p + name + 1, code, k)) { snprintf(out, n, "%.*s", (int)name, p); return true; }
+        p += line; if (*p) p++;
+    }
+    return false;
+}
 static void irTask(void *) {                // its own task, so his face keeps moving
+    uint32_t lookedAt = 0;
     char code[32]; bool ready = false, toggle = false; static IrFrame f; static rmt_data_t d[72];
     for (;;) {
-        if (xQueueReceive(blinks, code, portMAX_DELAY) != pdTRUE) continue;
+        if (xQueueReceive(blinks, code, pdMS_TO_TICKS(1000)) != pdTRUE) {   // nothing to send: a good time to look for the tv
+            if (rokuLook || (lookedAt && millis() - lookedAt > 600000)) if (online && tvBrand[0] && strcmp(tvBrand, "mine")) {
+                char brand[sizeof tvBrand]; strlcpy(brand, tvBrand, sizeof brand); rokuLook = false; lookedAt = millis() | 1;
+                uint32_t ip = rokuFind(brand); if (ip != rokuIp) rokuSays = ip ? 200 : 0; if (ip || !rokuIp) rokuIp = ip;   // an old one that's just off stays
+            }
+            continue;
+        }
         if (!strcmp(code, "LEARN")) { learn(); continue; }
+        char key[16];
+        if (rokuIp && online && strcmp(tvBrand, "mine") && tvKeyOf(code, key, sizeof key) && rokuPath(key)) {
+            int got = rokuPress(rokuIp, key); if (got) rokuSays = got;
+            if (got == 200) { txAt = millis(); delay(120); continue; }
+        }
         toggle = !toggle;                   // some tvs only count a press as new when this bit flips
         if (!irLoad(code, toggle, f)) continue;
-        if (!ready) ready = rmtInit(IR_PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_2, 1000000);
+        if (!ready && (ready = rmtInit(IR_PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_2, 1000000))) gpio_set_drive_capability((gpio_num_t)IR_PIN, GPIO_DRIVE_CAP_3);   // as strong as the pin goes
         if (!ready) continue;
-        rmtSetCarrier(IR_PIN, true, false, f.hz, .33f);
+        rmtSetCarrier(IR_PIN, true, false, f.hz, .5f);         // half on, half off = the brightest a remote gets
         int n = 0;
         for (int i = 0; i < f.n; i += 2, n++) { d[n].level0 = 1; d[n].duration0 = f.us[i]; d[n].level1 = 0; d[n].duration1 = i + 1 < f.n ? f.us[i + 1] : 0; }
         txAt = millis();                    // his face strains and pushes the signal out while it goes
         for (int i = 0; i < f.frames; i++) { uint32_t t = millis(); rmtWrite(IR_PIN, d, n, 200); int left = f.every - (int)(millis() - t); if (left > 0) delay(left); }
+        if (f.nec) { rmt_data_t hold[2] = {}; hold[0].level0 = 1; hold[0].duration0 = 9000; hold[0].duration1 = 2250; hold[1].level0 = 1; hold[1].duration0 = 560; for (int i = 0; i < 2; i++) { rmtWrite(IR_PIN, hold, 2, 200); delay(98); } }
         delay(60);                          // let go of the button for a moment
     }
 }
@@ -349,6 +376,7 @@ static String tvHeader() {                  // "Samsung,0", or "mine power volup
 }
 static void checkTv() {                     // a new remote came in
     if (newTv == 1) {
+        if (strcmp(tvBrand, newBrand)) { rokuIp = 0; rokuSays = 0; rokuLook = true; }
         strlcpy(tvBrand, newBrand, sizeof tvBrand); strlcpy(tvKeys, newKeys, sizeof tvKeys); tvSet = newSet; tvOf = newOf;
         prefs.putString("tv", tvBrand); prefs.putString("tvkeys", tvKeys); prefs.putInt("tvset", tvSet); prefs.putInt("tvof", tvOf);
     }
@@ -425,8 +453,14 @@ static void doAsk() {
     out.clear(); voice.clear();
     if (voiceOn && !quiet && askStatus == 200 && gotSay[0] && !askTired && id == askId) {
         String body = "{\"text\":\"" + jsonEsc(gotSay) + "\"}";
-        int st = request("/speak?pcm=1", "application/json", (uint8_t *)body.c_str(), body.length(), &voice, RATE * 2 * 60, 30);
-        if (st != 200 || voice.len < 2000) voice.clear();   // no voice today: the words still show
+        for (int go = 0; go < 3; go++) {    // the wifi drops one now and then, so he asks again before giving up. it's kept in the cloud, so that's quick
+            if (go) { voice.clear(); tls.stop(); delay(250); }
+            int st = request("/speak?pcm=1", "application/json", (uint8_t *)body.c_str(), body.length(), &voice, RATE * 2 * 60, 15);
+            if (st == 200 && voice.len >= 2000) { voiceRest = 0; break; }
+            if (st == 503 && jsonTrue(voice.str(), "resting")) voiceRest = max(60, (int)jsonNum(voice.str(), "backIn"));
+            voice.clear();
+            if (st == 503 || st == 429 || id != askId) break;   // asking again won't help. the words still show
+        }
     }
     answerId = id; askDone = 1;
 }
@@ -625,8 +659,10 @@ static Buf playing; static uint32_t playAt = 0; static bool speaking = false; st
 static void play(const int16_t *pcm, size_t n) {
     earsOff();
     if (speaking) M5.Speaker.stop();
-    M5.Speaker.begin(); M5.Speaker.setVolume(loudness());
-    M5.Speaker.playRaw(pcm, n, RATE, false, 1, 0);
+    for (int go = 0; go < 4; go++) {        // the mic can take a moment to let go of the chip they share
+        if (go) { M5.Speaker.end(); delay(30); }
+        if (M5.Speaker.begin()) { M5.Speaker.setVolume(loudness()); if (M5.Speaker.playRaw(pcm, n, RATE, false, 1, 0)) break; }
+    }
     playAt = millis(); speaking = true;
 }
 static void stopVoice() {
@@ -845,7 +881,7 @@ void setup() {
     if (!s.length() || prefs.getBool("setup", false)) { prefs.putBool("setup", false); startSetup(); return; }
     makeChime(); loadHey();
     jobs = xQueueCreate(4, sizeof(Job)); blinks = xQueueCreate(24, 32); siteAsks = xQueueCreate(6, sizeof(SiteAsk));
-    xTaskCreatePinnedToCore(irTask, "ir", 4096, nullptr, 3, nullptr, 0);
+    xTaskCreatePinnedToCore(irTask, "ir", 8192, nullptr, 3, nullptr, 0);
     xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 1, nullptr, 0);
     xTaskCreatePinnedToCore(siteTask, "site", 8192, nullptr, 1, nullptr, 0);
     lastActive = millis(); startPowerOn(millis());
@@ -934,7 +970,14 @@ static void gotAnswer(uint32_t t) {
         boost = makeLoud((int16_t *)playing.data, playing.len / 2, RATE);
         play((const int16_t *)playing.data, playing.len / 2);
         mode = TALKING; say(gotSay, playing.len / (RATE * 2 / 1000)); feel(mood, playing.len / (RATE * 2 / 1000) + 1200, t);
-    } else { say(gotSay); feel(mood, sayMs + 2500, t); }
+    } else {
+        static bool told = false; char b[700]; strlcpy(b, gotSay, sizeof b);
+        if (!voiceRest) told = false;
+        else if (voiceOn && !told) {        // once is enough
+            told = true; time_t back = time(nullptr) + voiceRest + 1800; struct tm lt; localtime_r(&back, &lt); size_t n = strlen(b);   // to the nearest hour
+            snprintf(b + n, sizeof b - n, " (my voice is all used up till %d %s, so i'll just type.)", lt.tm_hour % 12 ? lt.tm_hour % 12 : 12, lt.tm_hour < 12 ? "am" : "pm");
+        }
+        say(b); feel(mood, sayMs + 2500, t); }
 }
 // ---------- being moved around (motion.h works out what's going on) ----------
 static Motion motion; static Shove shove; static int thenMood = -1; static uint32_t thenMs = 0, overAt = 0, tuckAt = 0;
@@ -1143,8 +1186,8 @@ static void siteUpdate(uint32_t t) {        // hands his screen and settings to 
     char keys[320] = " "; size_t k = 1;     // the buttons this remote has
     for (const char *p = tvKeys; *p && k < sizeof keys - 16;) { while (*p && *p != '=' && k < sizeof keys - 2) keys[k++] = *p++; keys[k++] = ' '; keys[k] = 0; p += strcspn(p, "\n"); if (*p) p++; }
     static char js[3400]; String names = thingNames();
-    snprintf(js, sizeof js, "{\"voice\":%d,\"volume\":%d,\"bright\":%d,\"color\":%d,\"eyes\":%d,\"clean\":%d,\"flip\":%d,\"tv\":\"%s\",\"set\":%d,\"of\":%d,\"keys\":\"%s\",\"learn\":\"%s\",\"bat\":%d,\"charging\":%d,\"hey\":%d,\"heybat\":%d,\"big\":%d,\"heyok\":%d,\"teach\":%d,\"city\":\"%s\",\"things\":\"%s\",\"plugged\":%d,\"build\":%ld}",
-        voiceOn, volume, bright, colorPick, stylePick, cleanLook, flipped, jsonEsc(tvBrand).c_str(), tvSet, tvOf, keys, learning ? learnKey : "", battery, charging, heyOn && hey && hey->ok, heyBat, clockMode, hey && hey->ok, (int)teachStep, jsonEsc(city).c_str(), names.c_str(), plugged, (long)ROBO_BUILD);
+    snprintf(js, sizeof js, "{\"voice\":%d,\"volume\":%d,\"bright\":%d,\"color\":%d,\"eyes\":%d,\"clean\":%d,\"flip\":%d,\"tv\":\"%s\",\"set\":%d,\"of\":%d,\"keys\":\"%s\",\"learn\":\"%s\",\"bat\":%d,\"charging\":%d,\"roku\":%d,\"hey\":%d,\"heybat\":%d,\"big\":%d,\"heyok\":%d,\"teach\":%d,\"city\":\"%s\",\"things\":\"%s\",\"plugged\":%d,\"build\":%ld}",
+        voiceOn, volume, bright, colorPick, stylePick, cleanLook, flipped, jsonEsc(tvBrand).c_str(), tvSet, tvOf, keys, learning ? learnKey : "", battery, charging, (int)rokuSays, heyOn && hey && hey->ok, heyBat, clockMode, hey && hey->ok, (int)teachStep, jsonEsc(city).c_str(), names.c_str(), plugged, (long)ROBO_BUILD);
     siteSendState(js);
 }
 

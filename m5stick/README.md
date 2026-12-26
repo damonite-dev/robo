@@ -40,6 +40,10 @@ on his page, set "your remote" to "one i teach him". pick a button there, point 
 
 same thing under "other remotes" on his page: name it ("fan"), name a button ("power"), press it on the real one. then say "turn on the fan" or "press speed on the fan twice". air conditioner remotes usually send too much at once for him to copy.
 
+### roku tvs
+
+if your tv is a roku tv on the same wifi, he presses its buttons over the wifi, so you don't have to point him at it. if his page says the tv won't let him in: on the tv, go to settings, system, advanced system settings, control by mobile apps, network access, and pick enabled (or permissive).
+
 ## hey robo and the clock
 
 - **hey robo:** pick "hey robo: teach" in his menu and say it 3 times with a little break in between. after that, "hey robo, what time is it" works without the button, on battery too. that uses more battery, so you can set it to only listen while he's plugged in. he learns your voice on the stick, and nothing gets sent unless you said his name and then something.
