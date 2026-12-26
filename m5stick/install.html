@@ -42,11 +42,11 @@
   <label><input type="radio" name="fw" value="pet"> <span><b>stick pet</b><br>a baby axolotl to feed, wash and play with. no wifi</span></label>
   <label><input type="radio" name="fw" value="own"> <span><b>your own .bin</b><br>any firmware made for the sticks3</span></label>
 </div>
-<div id="ownbox" hidden><input type="file" id="mine" accept=".bin,application/octet-stream"><p id="what"></p></div>
+<div id="ownbox" hidden><input type="file" id="mine" accept=".bin,application/octet-stream"><p id="what"></p><label><input type="checkbox" id="fresh"> <span>start fresh<br>forgets the wifi and settings on the stick</span></label></div>
 <ol>
   <li>plug the stick into your computer, phone or tablet</li>
   <li>press install and pick the one that says "usb jtag" or "esp32"</li>
-  <li id="last">when it's done, scan the code on his screen with your phone and give him your wifi</li>
+  <li id="last">when it's done, scan the code on his screen with your phone and give him your wifi. if he had it before, he still knows it</li>
 </ol>
 <button id="go">install robo</button>
 <progress id="bar" max="100" value="0" hidden></progress>
@@ -126,11 +126,22 @@ async function getOurs(name) {
   for (const place of places) {
     try {
       const u = await place(), r = await fetch(u), data = new Uint8Array(await r.arrayBuffer());
-      if (r.ok && data[0] === 0xe9 && data.length > 500000) return [{ data: data.slice(0, 0x9000), address: 0 }, { data: data.slice(0xe000), address: 0xe000 }];   // skips the part where they keep their settings, so an update doesn't forget them
+      if (r.ok && data[0] === 0xe9 && data.length > 500000) return around(data);
       log(`${u}: ${r.status}, ${data.length} bytes\n`);
     } catch (e) { log((e && e.message || e) + '\n'); }
   }
   throw new Error('download');
+}
+
+// everything but the part where the stick keeps its settings (0x9000 to 0xe000), so an update doesn't forget your wifi
+const around = d => [{ data: d.slice(0, 0x9000), address: 0 }, { data: d.slice(0xe000), address: 0xe000 }];
+// only when a full firmware has its settings in that same spot, and brings none of its own
+function keepsSettings(d) {
+  if (d.length < 0x10000 || !d.subarray(0x9000, 0xe000).every(b => b === 0xff)) return false;
+  const v = new DataView(d.buffer, d.byteOffset);
+  for (let i = 0x8000; i < 0x8c00 && v.getUint16(i, true) === 0x50aa; i += 32)
+    if (d[i + 2] === 1 && d[i + 3] === 2 && v.getUint32(i + 4, true) === 0x9000) return v.getUint32(i + 8, true) === 0x5000;
+  return false;
 }
 
 // your own .bin: what it is and where it goes
@@ -139,14 +150,14 @@ function sort(d) {
   if (d.length > 8 << 20) return { no: "that's bigger than the stick's memory." };
   if (d.length < 4096 || d[0] !== 0xe9) return { no: "that doesn't look like firmware. it has to be an esp32 .bin that starts at 0x0, or just an app." };
   if (at(12) !== 9) return { no: "that one's made for a different chip, so it won't run on a sticks3. look for a sticks3 version." };
-  if (d.length > 0x8002 && at(0x8000) === 0x50aa) return { files: [{ data: d, address: 0 }], about: 'a full firmware' };
+  if (d.length > 0x8002 && at(0x8000) === 0x50aa) return { files: [{ data: d, address: 0 }], kept: keepsSettings(d) ? around(d) : null, about: 'a full firmware' };
   // just an app: it goes where apps start, and the stick has to forget which of its two app spots it used last
   return { files: [{ data: new Uint8Array(0x2000).fill(0xff), address: 0xe000 }, { data: d, address: 0x10000 }], about: "just an app, so it needs robo, the pet or something like them on the stick already" };
 }
 let mine = null;
 $('mine').onchange = async () => {
   const f = $('mine').files[0]; mine = null;
-  if (f) { const got = f.size > 8 << 20 ? { no: "that's bigger than the stick's memory." } : sort(new Uint8Array(await f.arrayBuffer())); if (got.no) $('what').textContent = got.no; else { mine = got.files; $('what').textContent = `${f.name} is ${got.about}. press flash.`; } }
+  if (f) { const got = f.size > 8 << 20 ? { no: "that's bigger than the stick's memory." } : sort(new Uint8Array(await f.arrayBuffer())); if (got.no) $('what').textContent = got.no; else { mine = got; $('what').textContent = `${f.name} is ${got.about}. press flash.`; } }
   else $('what').textContent = '';
   picked();
 };
@@ -155,7 +166,7 @@ function picked() {
   const w = fw();
   $('ownbox').hidden = w !== 'own'; $('robo').hidden = w !== 'robo'; $('pet').hidden = w !== 'pet';
   $('last').hidden = w === 'own';
-  $('last').textContent = w === 'pet' ? "when it's done, set the clock on the stick and keep the egg warm" : "when it's done, scan the code on his screen with your phone and give him your wifi";
+  $('last').textContent = w === 'pet' ? "when it's done, set the clock on the stick and keep the egg warm" : "when it's done, scan the code on his screen with your phone and give him your wifi. if he had it before, he still knows it";
   $('go').textContent = w === 'own' ? 'flash' : w === 'pet' ? 'install stick pet' : 'install robo';
 }
 for (const r of document.querySelectorAll('[name=fw]')) r.onchange = picked;
@@ -166,7 +177,7 @@ const offerOther = () => $('other').hidden = !(SERIAL && USB);
 $('other').onclick = () => { useUsb = !useUsb; $('go').click(); };
 $('go').onclick = async () => {
   let port, device, transport;
-  const name = fw(), own = name === 'own' ? mine : null;
+  const name = fw(), own = name === 'own' ? mine && (!$('fresh').checked && mine.kept || mine.files) : null;
   if (name === 'own' && !own) { say('pick a .bin first.'); return; }
   $('other').hidden = true;
   try {

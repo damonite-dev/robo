@@ -2,7 +2,7 @@
 
 his face on the little screen, your voice in, his voice out.
 
-to put him on a stick, open [robo.damonite.com/m5stick](https://robo.damonite.com/m5stick) in chrome on a computer or an android phone or tablet. he asks for your wifi on the first start: scan the code on his screen with your phone. 2.4 GHz wifi only.
+to put him on a stick, open [robo.damonite.com/m5stick](https://robo.damonite.com/m5stick) in chrome on a computer or an android phone or tablet. he asks for your wifi on the first start, and keeps it when you put a new version on him: scan the code on his screen with your phone. 2.4 GHz wifi only.
 
 | button | what it does |
 |---|---|
@@ -10,7 +10,11 @@ to put him on a stick, open [robo.damonite.com/m5stick](https://robo.damonite.co
 | big button, quick press | poke him |
 | side button | menu (next thing). the big button changes it |
 | side button, hold | wifi setup |
-| shake | dizzy |
+| power button | on. two quick presses = off |
+| move or push him | his eyes go that way |
+| shake him a lot | dizzy |
+| pick him up, turn him over, drop him | he notices |
+| put him on his face | he sleeps, screen off, not listening |
 
 he dims after a minute, and turns off after 10 if he's on battery. new versions install by themselves when he turns on.
 
@@ -31,6 +35,15 @@ he knows 105 brands. the codes are in `tv.json`, made by `tv_codes.py` from [fli
 ### teaching him yours
 
 on his page, set "your remote" to "one i teach him". pick a button there, point your real remote at him from about a foot away and press the same button. after that the page, his menu and your voice all use what he learned. it's kept on the stick.
+
+### fans, lights and other stuff
+
+same thing under "other remotes" on his page: name it ("fan"), name a button ("power"), press it on the real one. then say "turn on the fan" or "press speed on the fan twice". air conditioner remotes usually send too much at once for him to copy.
+
+## while he's plugged in
+
+- **hey robo:** pick "hey robo: teach" in his menu and say it 3 times. after that, "hey robo, what time is it" works without the button. he learns your voice on the stick, and nothing gets sent unless you said his name and then something.
+- **clock:** when it's quiet he shows the time, and the weather if you set your city on his page.
 
 ## building
 
