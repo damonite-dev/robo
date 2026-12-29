@@ -1,6 +1,6 @@
 # robo
 
-a little robot you can talk to. he's got a face, a microphone, and somehow runs on a 3ds.
+a robot you can talk to. he works on phones, computers and a 3ds.
 
 you can talk to him at https://robo.damonite.com. everything else he runs on is at https://robo.damonite.com/about, and if you wanna put him on something new, read [PORTING.md](PORTING.md).
 
