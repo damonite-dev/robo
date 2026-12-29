@@ -89,6 +89,18 @@ Push to `main` on GitHub (damonite-dev/robo) and Cloudflare Workers Builds deplo
 - Credit savers already in place: free device voice by default where it sounds good, voice cache, max_tokens 80 / two sentences, cheap wake-word checks, and `VOICE_BUDGET` (fresh voice stops at ~6500 neurons/day so the rest stays for chatting; past it `/speak` gives 503 `resting` and apps fall back to device voice / alexa voice / text).
 - Spam guard: per-IP rate limit (LIMITER binding) + daily points per IP (`DAILY`, `COST`). 1 point ≈ 10 neurons: text is ~1-2 points, his voice is the expensive part (`VOICE_COST`, only charged when the line isn't cached yet). The whole free day is only ~60 fresh voiced chats total (aura-1), ~1000 typed ones. Owner bypasses with the `OWNER_KEY` secret via the `X-Robo-Key` header.
 
+## Commits
+
+- The author and committer are always `damonite <150627381+damonite-dev@users.noreply.github.com>`. Cloud sessions start with a different name set, so run this before the first commit:
+
+```
+git config user.name damonite
+git config user.email 150627381+damonite-dev@users.noreply.github.com
+```
+
+- No `Co-Authored-By` or session link lines in commit messages. That goes for squash merge messages too.
+- Before pushing, check with `git log -5 --format='%an %cn %B'`.
+
 ## Secrets: never commit or print
 `OWNER_KEY`, `ROBO_KEY`, the robo key, any API keys, phone IMEIs. They live in Cloudflare secrets / the user's head, not the repo.
 
